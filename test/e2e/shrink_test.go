@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"fmt"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -167,6 +168,43 @@ func TestShrinkPlanIsOneMinimal(t *testing.T) {
 				}
 			}
 			t.Logf("%d ops shrunk to %d in %d predicate calls", planOpCount(in), planOpCount(got), calls)
+		})
+	}
+}
+
+// TestShrinkPinnedSchedules regenerates the provenance of each schedule in
+// pinned_schedules_test.go: it runs the over-complete source plan, shrinks it
+// against the schedule's predicate and prints the result as a Go literal. It
+// runs the cluster dozens of times, so it is skipped unless E2E_SHRINK_DEMO=1.
+func TestShrinkPinnedSchedules(t *testing.T) {
+	if os.Getenv("E2E_SHRINK_DEMO") != "1" {
+		t.Skip("set E2E_SHRINK_DEMO=1 to rerun the shrinks that produced the pinned schedules")
+	}
+	cases := []struct {
+		name   string
+		source nemesisPlan
+		pinned nemesisPlan
+		holds  func(nemesisPlan) bool
+	}{
+		{"migration under crash", paddedMigrationUnderCrashPlan(), pinnedMigrationUnderCrash(), func(p nemesisPlan) bool {
+			_, err := migrationUnderCrash(pinnedMigrationUnderCrashSeed, p)
+			return err == nil
+		}},
+		{"lone-holder wipe", cutThenWipePlan(), pinnedLoneWipe(), func(p nemesisPlan) bool {
+			return checkCanaryFailure(loneWipeRun(p, true, &nemesisStats{})(pinnedLoneWipeSeed).Err(), loneWipeCaught) == nil
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if !tc.holds(tc.source) {
+				t.Fatal("predicate does not hold on the source plan")
+			}
+			calls := 0
+			got := shrinkPlan(tc.source, func(p nemesisPlan) bool { calls++; return tc.holds(p) })
+			t.Logf("source plan of %d ops shrunk to %d in %d runs:\n%s", planOpCount(tc.source), planOpCount(got), calls, planLiteral(got))
+			if planLiteral(got) != planLiteral(tc.pinned) {
+				t.Errorf("shrunk plan differs from the pinned literal; repin it with the literal above")
+			}
 		})
 	}
 }

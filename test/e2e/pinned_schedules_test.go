@@ -43,6 +43,96 @@ func TestNemesisPlanStreamLeavesRunStreamAlone(t *testing.T) {
 	}
 }
 
+// pinnedMigrationUnderCrashSeed is the seed both the padded source plan and
+// the pinned shrunk plan run under.
+const pinnedMigrationUnderCrashSeed = 7
+
+// migrationUnderCrash runs plan on the 12-node 2+1 fuzz cluster (warm-up puts
+// to bucket m, no grace wait) under seed and returns nil only if every
+// invariant held, a migration of bucket m completed moving pre-existing shards,
+// and at least one node crash was applied.
+func migrationUnderCrash(seed int64, plan nemesisPlan) (nemesisStats, error) {
+	var st nemesisStats
+	s := migrationUnderCrashRun(plan, &st)(seed)
+	if err := s.Verify(); err != nil {
+		return st, err
+	}
+	return st, checkMigrationUnderCrash(st)
+}
+
+func checkMigrationUnderCrash(st nemesisStats) error {
+	switch {
+	case st.migrated == 0:
+		return failf("no migration of bucket %s completed", bucketM)
+	case st.movedShards == 0:
+		return failf("%d completed migrations of bucket %s moved 0 pre-existing shards", st.migrated, bucketM)
+	case st.appliedKind[opCrashNode] == 0:
+		return failf("no node crash was applied")
+	}
+	return nil
+}
+
+func migrationUnderCrashRun(plan nemesisPlan, st *nemesisStats) func(int64) *sim.Sim {
+	return func(seed int64) *sim.Sim {
+		return runNemesis(seed, fuzzOptions(), func(n *nemesis) nemesisPlan {
+			n.noGrace = true
+			n.warmM = fuzzWarmM
+			return clonePlan(plan)
+		}, st)(seed)
+	}
+}
+
+// paddedMigrationUnderCrashPlan is the over-complete source plan of
+// pinnedMigrationUnderCrash: three cycles drawn from the e2e/nemesis-plan
+// stream of pinnedMigrationUnderCrashSeed, each padded with a migration, a
+// crash and later restart, and a pause.
+func paddedMigrationUnderCrashPlan() nemesisPlan {
+	p := randomPlan(sim.NewStream(pinnedMigrationUnderCrashSeed, "e2e/nemesis-plan"), 3, e7Chaos)
+	for ci := range p.cycles {
+		p.cycles[ci].ops = append(p.cycles[ci].ops,
+			chaosOp{kind: opMigrate, b: ci, at: 500 * time.Millisecond},
+			chaosOp{kind: opCrashNode, a: ci + 1, at: time.Second},
+			chaosOp{kind: opRestartNode, a: ci + 1, at: 3 * time.Second},
+			chaosOp{kind: opPauseNode, a: ci + 4, at: 1500 * time.Millisecond},
+		)
+	}
+	return p
+}
+
+// pinnedMigrationUnderCrash is an explicit schedule pinning a completed
+// migration of bucket m, with pre-existing shards moved, in a run that also
+// crashes a node.
+//
+// Provenance: paddedMigrationUnderCrashPlan (seed 7's three generated cycles,
+// padded with redundant migrations, crashes, restarts and pauses: 28 ops)
+// shrunk by shrinkPlan against migrationUnderCrash under seed 7 to 2 ops in
+// 30 runs: cycle 2 starts a migration at 500 ms and crashes node index 3 at
+// 1 s; cycles 0 and 1 keep their chaos windows (traffic only)
+// so the warm-up and cycle-2 timing stay as shrunk. Rerun the shrink with
+// E2E_SHRINK_DEMO=1 go test ./test/e2e -run '^TestShrinkPinnedSchedules$'.
+// The literal is kept as data so the schedule survives changes to randomPlan.
+func pinnedMigrationUnderCrash() nemesisPlan {
+	return nemesisPlan{cycles: []cycle{
+		{chaos: 4000 * time.Millisecond, ops: []chaosOp{}},
+		{chaos: 4000 * time.Millisecond, ops: []chaosOp{}},
+		{chaos: 4000 * time.Millisecond, ops: []chaosOp{{kind: opMigrate, a: 0, b: 2, at: 500 * time.Millisecond}, {kind: opCrashNode, a: 3, b: 0, at: 1000 * time.Millisecond}}},
+	}}
+}
+
+// TestPinnedMigrationUnderCrash replays the pinned explicit schedule and
+// proves it still completes a migration of bucket m moving pre-existing
+// shards while a node crash is applied, deterministically and with every
+// invariant verified.
+func TestPinnedMigrationUnderCrash(t *testing.T) {
+	plan := pinnedMigrationUnderCrash()
+	var st nemesisStats
+	simtest.RequireDeterministic(t, pinnedMigrationUnderCrashSeed, migrationUnderCrashRun(plan, &st))
+	if err := checkMigrationUnderCrash(st); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("ops=%d applied=%d crashes=%d migrated=%d moved_shards=%d", planOpCount(plan), st.applied, st.appliedKind[opCrashNode], st.migrated, st.movedShards)
+}
+
 // pinnedLoneWipeSeed is the seed the lone-holder wipe schedules run under.
 const pinnedLoneWipeSeed = 11
 
