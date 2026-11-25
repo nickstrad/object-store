@@ -133,6 +133,43 @@ worktrees were cleaned; original interrupted `10-obs-{core,components,runtime,ad
 remain preserved untouched. Done markers: `/root/runs/objstore-obs-rest-done.txt`,
 `/root/runs/objstore-obs-neon2-done.txt`.
 
+## DST fuzz follow-ups (2026-11-25) — LANDED
+
+Test-only follow-ups from Fable's analysis of the Kothari fuzzing talk (section A),
+directed by Nick ("do the 3 options for both"). Opus built on
+`work/dst-fuzz-followups`, Fable reviewed: PASS (five nits, none blocking; the two
+factual doc nits corrected before landing). Records:
+agent_work/11-dst-fuzz-followups/ (notes.md, review.md); knowledge updated in
+docs/knowledge/chunk-07-e2e.md.
+
+1. FuzzClusterNemesis seed: the sim seed now comes from a dedicated 8-byte input
+   prefix (inputs under 8 bytes: fixed seed 1), never a hash of the whole input, so
+   plan mutations no longer reroll the workload. Corpus rebuilt with explicit
+   prefixes; all corpus checks pass (warm-up puts acked 36, traffic puts acked 28,
+   migrations 2, moved shards 12). Rate unchanged, as expected: about 0.5/s in the
+   gate run (61 executions in 120 s; 143 in 120 s, about 1.2/s, with minimization
+   time capped) vs 0.26/s recorded in Chunk 7 hardening — per-execution cost of the
+   12-node cluster dominates.
+2. FuzzNodeOps (new, internal/node/dst_fuzz_test.go): a mid-size fuzz target —
+   6 nodes, 2+1 layout, fixed seed, byte-decoded operation list with client
+   operations (put, conditional put, delete, get), faults (crash/restart,
+   pause/resume, link cut/heal) and advance-time, reusing the harness oracles
+   (Lineage, gcOracle, loss check) plus a post-heal LWW convergence check.
+   Measured about 89 executions/s sustained on this droplet (Fable's contended
+   rerun: about 59/s overall, 1,778 executions in 30 s). That is below the
+   analysis's hundreds-per-second goal and is flagged for Nick; the target was
+   deliberately not thinned to inflate the rate.
+3. Nemesis plans are explicit data now: plan generation draws from its own stream
+   (`e2e/nemesis-plan`), proven by a determinism test ((seed, explicit plan) fully
+   determines a run); a delete-one shrinker (test/e2e/shrink_test.go, modeled on
+   mini-gateway's sim.Shrink) with 1-minimality unit tests; two shrunk schedules
+   pinned as literals in test/e2e/pinned_schedules_test.go with provenance and a
+   regeneration test (E2E_SHRINK_DEMO=1). Pinned seeds in testdata/seeds.txt are
+   untouched, but their sweep trajectories changed with the stream split; both
+   pinned defects stay covered by named canaries (the lone-wipe canary was
+   repinned to the explicit pinnedLoneWipe schedule under seed 11, assertions
+   unchanged).
+
 ## In progress
 
 Observability phase is READY on `feat/observability` (awaiting owner landing/merge).
@@ -172,6 +209,13 @@ No active build or review run. See the observability section above for SHAs and 
   `waitany.sh <secs> <run>...`, `mkstage.py` (run inside the worktree), `soften.sh`.
 
 ## Open items
+
+- From the DST fuzz follow-ups, owner prose items for Nick: (1)
+  book/chapters/08-end-to-end-and-hardening.md:240 still ties the lone-wipe canary
+  to seed 166963932986536; the canary now replays the explicit pinnedLoneWipe
+  schedule under seed 11. (2) Fable's review notes the pre-change wipe trajectory
+  (seed 166963932986536 under the old run-stream scheme, guard off) still
+  reproduces organically — Nick's call whether to keep it as a second canary.
 
 - From the cleanup phase, for Nick to accept or direct otherwise (none blocks anything):
   (1) the plan page was taken off the site (the mission did not name it; it was the one
