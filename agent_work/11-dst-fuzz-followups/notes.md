@@ -108,7 +108,7 @@ Design:
 - **Fuzz loop.** Each input runs once followed by `Verify`, to keep the rate up.
 - **Seed corpus.** Seven `f.Add` entries. Between them they cover every op kind, an
   If-None-Match race on k1 from n000 and n003 (both acknowledged, then resolved by LWW
-  with discards), If-Match on a losing etag (refused), a crash of the entry node during
+  with discards), an If-Match refused on the etag of a key deleted just before, a crash of the entry node during
   its put (abandoned), and pause plus link cut overlapping writes to one key from both
   ends.
 - **Plain tests.** `TestNodeOpsCorpus` runs the corpus with `RequireDeterministic` (two
@@ -264,10 +264,13 @@ figure of 384 executions in 120 s:
 - First attempt: stopped at 51 s with "fuzzing process hung or terminated unexpectedly:
   exit status 2" and wrote `testdata/fuzz/FuzzClusterNemesis/5d51b328825395d7`. That input
   (seed prefix plus a 9-byte plan) passes when replayed alone, in 1.19 s. No panic text
-  appeared. Go's fuzz engine starts workers without stdout/stderr, so a runtime fatal
-  error in a worker (for example out of memory, which also exits with code 2) leaves no
-  trace. The droplet had 7.9 GB, no swap, and about 3.8 GB in use by other processes. The
-  kernel log was not readable here, so the cause is unconfirmed. The input was not
+  appeared. Go's fuzz engine starts workers without stdout/stderr. The review (Fable)
+  identified the likelier mechanism: the engine's 10-second per-execution watchdog
+  (`panic("deadlocked!")`, never printed) - a ~1.2 s execution under heavy concurrent
+  load can cross 10 s of wall time; a kernel out-of-memory kill would surface as
+  `signal: killed`, not exit status 2. The droplet had 7.9 GB, no swap, and about
+  3.8 GB in use by other processes. The cause is unconfirmed (nobody captured the
+  worker's stderr), but it is consistent with machine contention, not this change. The input was not
   committed; it is kept at `/tmp/dst-fuzz-followups/saved-fuzz-input/`.
 - Second attempt: passed, with 143 executions in 120 s (≈ 1.2/s) and 55 new-interesting
   inputs.
@@ -300,3 +303,11 @@ repinned canary, the new fuzz rates, and a pitfall about silent fuzz-worker deat
 - `TestShrinkPinnedSchedules` is the template for turning any future failing E7 seed into
   an explicit pinned schedule: build a source plan, shrink it against the failure match,
   and pin the literal beside a control test.
+
+## Review outcome
+
+Fable review: PASS (`agent_work/11-dst-fuzz-followups/review.md`). Five nits; the two
+factual ones (the fuzz-worker watchdog mechanism; the refused If-Match description)
+are corrected above and in `docs/knowledge/chunk-07-e2e.md`, and the seeds claim there
+is scoped to the sweep. The rest are recorded in the review for the owner, including
+whether to keep the pre-change wipe trajectory as a second canary.

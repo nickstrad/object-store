@@ -185,7 +185,10 @@ would not guess.
 
 - Pinned in `test/e2e/testdata/seeds.txt`, run on every invocation by every scenario.
   Moving plan generation to `e2e/nemesis-plan` (2026-11-25) changed every E7 trajectory,
-  so neither seed replays its original failure any more:
+  so in the sweep neither seed replays its original failure any more. (Under the old
+  scheme, `randomPlan` on the run stream with the guard off, seed 166963932986536 still
+  reproduces its wipe failure; the canary below pins the same guard with an explicit
+  schedule instead):
   - `166963932986536`: E7; a wipe destroyed the only copy of an acknowledged tag write. The
     budget rule `metadataElsewhere` came from it. Its canary now replays the explicit
     schedule `pinnedLoneWipe` under seed 11 (cut region r0, wipe n006 3.5 s later), shrunk
@@ -249,11 +252,14 @@ In the `dev` container on a shared 4-core machine.
 ## Pitfalls
 
 - A Go fuzz worker's stdout and stderr are discarded, so "fuzzing process hung or terminated
-  unexpectedly: exit status 2" with no stack means the worker died of a runtime fatal
-  error, for example out of memory, outside the fuzz function. The input it saved need not
-  be the cause. Replay it alone (`go test -run=FuzzX/<id>`) before treating it as a crasher.
-  It happened once on FuzzClusterNemesis on 2026-11-25 with a few GB of host memory in use
-  elsewhere; the saved input passed alone in 1.2 s and a rerun passed.
+  unexpectedly: exit status 2" with no stack usually means the worker hit the fuzz engine's
+  10-second per-execution watchdog (`panic("deadlocked!")`, a message that is never
+  printed): on a loaded machine a slow target's execution can cross 10 s of wall time. A
+  kernel out-of-memory kill would instead surface as `signal: killed`. The input it saved
+  need not be the cause. Replay it alone (`go test -run=FuzzX/<id>`) before treating it as
+  a crasher, and run slow targets (about 1 s per execution or more) alone or with
+  `-parallel` lowered. It happened once on FuzzClusterNemesis on 2026-11-25 under heavy
+  concurrent load; the saved input passed alone in 1.2 s and a rerun passed.
 
 - A statistical check at sweep level false-fails a single-seed replay. A total over the
   sweep ("some migration moved shards") failed E7 seed 102 alone, on a correct product. Make
