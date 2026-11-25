@@ -90,7 +90,7 @@ func TestE7NemesisHealingCyclesS(t *testing.T) {
 	})
 	sweep(t, seedsFor(t, 3, 5), func(t *testing.T, seed int64) {
 		var st nemesisStats
-		simtest.RequireDeterministic(t, seed, runNemesis(seed, e7Options(), func(n *nemesis) nemesisPlan { return randomPlan(n.r, e7Cycles, e7Chaos) }, &st))
+		simtest.RequireDeterministic(t, seed, runNemesis(seed, e7Options(), func(n *nemesis) nemesisPlan { return randomPlan(n.planR, e7Cycles, e7Chaos) }, &st))
 		if st.cycles != e7Cycles {
 			t.Fatalf("seed %d ran %d cycles, want %d", seed, st.cycles, e7Cycles)
 		}

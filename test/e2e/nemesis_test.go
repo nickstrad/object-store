@@ -75,9 +75,11 @@ const (
 // all live objects and verified shards of bucketM present in the destination
 // region after a completed migration (including post-flip writes), whereas
 // movedObjects/movedShards count strictly the pre-existing objects snapshotted
-// on the coordinator before StartMigration.
+// on the coordinator before StartMigration. appliedKind splits applied by
+// chaos op kind.
 type nemesisStats struct {
 	applied, skipped, cycles       int
+	appliedKind                    [opKinds]int
 	puts, putsOK, gets, getsOK     int
 	warmM, warmMOK, putsM, putsMOK int
 	availabilityGets               int
@@ -95,9 +97,13 @@ type nemesisStats struct {
 // nemesis drives alternating chaos and heal cycles against a tier S cluster
 // while enforcing a fault budget, per-operation terminal error checks,
 // availability reads, migration tracking, and post-heal convergence and repair.
+// r drives the run (traffic, entry nodes, migration coordinators); planR is a
+// separate stream reserved for generating plans, so (seed, explicit plan)
+// fully determines a run and generating a plan never consumes r.
 type nemesis struct {
 	c                  *simCluster
 	r                  *rand.Rand
+	planR              *rand.Rand
 	st                 nemesisStats
 	pending            []*Call
 	keys               []string
@@ -127,7 +133,7 @@ type nemesis struct {
 }
 
 func newNemesis(c *simCluster) *nemesis {
-	n := &nemesis{c: c, r: sim.NewStream(c.s.Seed(), "e2e/nemesis"), last: map[string]*Call{}, deleted: map[string]bool{},
+	n := &nemesis{c: c, r: sim.NewStream(c.s.Seed(), "e2e/nemesis"), planR: sim.NewStream(c.s.Seed(), "e2e/nemesis-plan"), last: map[string]*Call{}, deleted: map[string]bool{},
 		seenSagas: map[saga.ID]bool{}, region: c.regions[0]}
 	for i := range 24 {
 		n.keys = append(n.keys, fmt.Sprintf("k%02d", i))
@@ -538,6 +544,7 @@ func (n *nemesis) apply(op chaosOp) error {
 		n.migTo = to
 		n.mig = c.StartMigration(coord, bucketM, to)
 		n.st.applied++
+		n.st.appliedKind[op.kind]++
 		return nil
 	default:
 		return skip()
@@ -549,6 +556,7 @@ func (n *nemesis) apply(op chaosOp) error {
 		return skip()
 	}
 	n.st.applied++
+	n.st.appliedKind[op.kind]++
 	return nil
 }
 
