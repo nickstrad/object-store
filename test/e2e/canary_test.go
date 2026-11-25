@@ -306,7 +306,7 @@ func TestCanaryE7ShardsThatAreNeverCollectedFailTheOrphanCheck(t *testing.T) {
 	opts := e7Options()
 	opts.wrap = func(_ env.NodeID, e env.Env) env.Env { return e.WithDisk(ignoreShardDeletes{Disk: e.Disk}) }
 	var st nemesisStats
-	s := runNemesis(3, opts, func(n *nemesis) nemesisPlan { return randomPlan(n.r, 2, e7Chaos) }, &st)(3)
+	s := runNemesis(3, opts, func(n *nemesis) nemesisPlan { return randomPlan(n.planR, 2, e7Chaos) }, &st)(3)
 	expectCanaryFailure(t, s, "grace periods")
 }
 
@@ -340,17 +340,14 @@ func TestCanaryE8ADeafSideNeverReachesOneVersionPerKey(t *testing.T) {
 	expectCanaryFailure(t, c.s, "one version of every key on every replica after the heal: not within")
 }
 
-// TestCanaryE7WipingTheOnlyCopyOfAnAcknowledgedWriteIsCaught replays pinned
-// seed 166963932986536 with the lone-holder wipe guard disabled and proves the
+// TestCanaryE7WipingTheOnlyCopyOfAnAcknowledgedWriteIsCaught replays the
+// explicit schedule pinnedLoneWipe (which replaced pinned seed
+// 166963932986536) with the lone-holder wipe guard disabled and proves the
 // lineage oracle flags the unrecorded loss of a write wiped with its sole disk.
 func TestCanaryE7WipingTheOnlyCopyOfAnAcknowledgedWriteIsCaught(t *testing.T) {
-	const seed = 166963932986536
 	var st nemesisStats
-	s := runNemesis(seed, e7Options(), func(n *nemesis) nemesisPlan {
-		n.loneWipe = true
-		return randomPlan(n.r, e7Cycles, e7Chaos)
-	}, &st)(seed)
-	expectCanaryFailure(t, s, "on no discard record")
+	s := loneWipeRun(pinnedLoneWipe(), true, &st)(pinnedLoneWipeSeed)
+	expectCanaryFailure(t, s, loneWipeCaught)
 }
 
 type dropBucketOnCopyStep struct {
@@ -387,9 +384,11 @@ func (s dropBucketOnCopyStep) Do(call saga.Call, done func([]byte, error)) {
 // TestCanaryE7CompletedMigrationMissingPreExistingShardsFails tombstones
 // bucket m's objects inside StepCopy so metadata and orphan checks stay clean,
 // proving E7's per-key destination shard check catches missing pre-existing
-// objects.
+// objects. Seed 1's generated plan (from the e2e/nemesis-plan stream) completes
+// a migration of bucket m; seed 2 stopped doing so when plan generation moved
+// off the run stream.
 func TestCanaryE7CompletedMigrationMissingPreExistingShardsFails(t *testing.T) {
-	const seed = 2
+	const seed = 1
 	var cl *simCluster
 	opts := e7Options()
 	opts.tweak = func(cfg *node.Config) {
@@ -411,7 +410,7 @@ func TestCanaryE7CompletedMigrationMissingPreExistingShardsFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := newNemesis(c)
-	if err := n.run(randomPlan(n.r, e7Cycles, e7Chaos)); err != nil {
+	if err := n.run(randomPlan(n.planR, e7Cycles, e7Chaos)); err != nil {
 		c.fail(err)
 	}
 	expectCanaryFailure(t, c.s, "left pre-existing object")

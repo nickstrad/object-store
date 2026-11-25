@@ -74,7 +74,24 @@ would not guess.
   any failure there fails the input. Every completed migration must leave each object that
   was live at its start with at least k verified shards in the destination. Inputs over
   64 KiB are skipped. `TestFuzzClusterNemesisCorpusMovesShards` runs the 18-input seed
-  corpus and requires acknowledged traffic writes to `m`.
+  corpus and requires acknowledged traffic writes to `m`. The simulation seed comes from the
+  input's 8-byte little-endian prefix (`fuzzInput`; seed 1 for shorter inputs) and the plan
+  from the rest, so mutating a plan byte keeps the workload and the network and disk rolls.
+  It used to be an FNV hash of the whole input, which rerolled the run on any mutation.
+  Corpus entries carry their seed explicitly (`fuzzSeeded`).
+- **Plans are explicit data.** `randomPlan` draws from its own stream `e2e/nemesis-plan`
+  (`n.planR`), never from the run stream `e2e/nemesis` that `traffic()` and `apply()` use,
+  so (seed, plan) determines a run (`TestNemesisPlanStreamLeavesRunStreamAlone`).
+  `shrinkPlan` (`shrink_test.go`) deletes single ops while a predicate holds and returns a
+  1-minimal plan. `pinned_schedules_test.go` keeps shrunk plans as literals with their
+  provenance, and `E2E_SHRINK_DEMO=1 go test ./test/e2e -run '^TestShrinkPinnedSchedules$'`
+  regenerates them.
+- **Mid-size fuzz target.** `FuzzNodeOps` (`internal/node/dst_fuzz_test.go`) runs 6 nodes at
+  k=2 m=1 under a fixed seed. Its input is the operation list: put, If-None-Match/If-Match
+  put, delete and get through a chosen node, crash/restart, pause/resume, link cut/heal, and
+  advance time. After the heal it checks the Lineage oracle, gcOracle and last-writer-wins
+  convergence. `TestNodeOpsCorpus` runs its seed corpus without `-fuzz`. Three nodes are
+  too few: a put needs all k+m shards durable, so any single fault fails every write.
 - **Canaries.** One kept test per scenario (E1–E8 in `canary_test.go`, E9 on tier R in
   `tierr_test.go`), plus one per hole repaired later; 15 on tier S. A canary runs the real
   scenario once with a switch that plants a fault. The switches are in test code
@@ -166,9 +183,18 @@ would not guess.
 
 ## Seeds and replay
 
-- Pinned in `test/e2e/testdata/seeds.txt`, run on every invocation by every scenario:
+- Pinned in `test/e2e/testdata/seeds.txt`, run on every invocation by every scenario.
+  Moving plan generation to `e2e/nemesis-plan` (2026-11-25) changed every E7 trajectory,
+  so in the sweep neither seed replays its original failure any more. (Under the old
+  scheme, `randomPlan` on the run stream with the guard off, seed 166963932986536 still
+  reproduces its wipe failure; the canary below pins the same guard with an explicit
+  schedule instead):
   - `166963932986536`: E7; a wipe destroyed the only copy of an acknowledged tag write. The
-    budget rule `metadataElsewhere` came from it.
+    budget rule `metadataElsewhere` came from it. Its canary now replays the explicit
+    schedule `pinnedLoneWipe` under seed 11 (cut region r0, wipe n006 3.5 s later), shrunk
+    from a 20-op cut-then-wipe plan. Seeds 1..199 with `randomPlan` never reproduced it:
+    the window between a single-fsync metadata ack and anti-entropy is milliseconds unless
+    the writer is cut off.
   - `1`: E7; the not-found-for-unavailable defect. With `f70e2c2` undone it fails on
     `get w/k15 via n017`.
 - Not pinned: E7 seeds 102 and 290 exposed two harness defects (pitfalls below); seeds
@@ -209,7 +235,10 @@ In the `dev` container on a shared 4-core machine.
   -timeout 40m`, 13 tests in 241.93 s. It is bound by real timeouts and must not run beside
   another heavy job.
 - Fuzz: `go test ./test/e2e -run '^$' -fuzz '^FuzzClusterNemesis$' -fuzztime 120s
-  -fuzzminimizetime 5s` gave 384 executions. The hardening runs (15 fuzz targets, a sweep of
+  -fuzzminimizetime 5s` gave 384 executions. After the seed-prefix change (2026-11-25, 4
+  workers on the 4-core droplet): 143 executions with 55 new-interesting inputs at
+  `-fuzzminimizetime 5s`, and 61 at the default minimization time; minimizing new inputs
+  takes most of the wall time. `FuzzNodeOps` for 60 s: 5,371 executions (about 90/s). The hardening runs (15 fuzz targets, a sweep of
   nine packages) found no crasher and no failing seed; tables under
   `agent_work/07-e2e/hardening/`.
 - Gate (`agent_work/gates/gate.sh <chunk>`): G1, G4 and G5 pick the package up through
@@ -221,6 +250,16 @@ In the `dev` container on a shared 4-core machine.
   on-demand runs, for example `GATE_ONLY=G5 agent_work/gates/gate.sh <chunk>`.
 
 ## Pitfalls
+
+- A Go fuzz worker's stdout and stderr are discarded, so "fuzzing process hung or terminated
+  unexpectedly: exit status 2" with no stack usually means the worker hit the fuzz engine's
+  10-second per-execution watchdog (`panic("deadlocked!")`, a message that is never
+  printed): on a loaded machine a slow target's execution can cross 10 s of wall time. A
+  kernel out-of-memory kill would instead surface as `signal: killed`. The input it saved
+  need not be the cause. Replay it alone (`go test -run=FuzzX/<id>`) before treating it as
+  a crasher, and run slow targets (about 1 s per execution or more) alone or with
+  `-parallel` lowered. It happened once on FuzzClusterNemesis on 2026-11-25 under heavy
+  concurrent load; the saved input passed alone in 1.2 s and a rerun passed.
 
 - A statistical check at sweep level false-fails a single-seed replay. A total over the
   sweep ("some migration moved shards") failed E7 seed 102 alone, on a correct product. Make
