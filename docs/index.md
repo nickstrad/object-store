@@ -1,6 +1,6 @@
 # Object Store
 
-A leaderless, multi-region object store written in Go. The platform uses the standard library alone, with `pgregory.net/rapid` restricted to test files; only the separate `objctl` client CLI (`cmd/objctl`) also uses `github.com/spf13/cobra`. It uses optimistic concurrency control for conditional metadata writes and settles concurrent writes across partitions by last-writer-wins (highest hybrid logical clock, node ID breaking ties) with every discarded write counted and logged.
+A leaderless, multi-region object store written in Go. The platform depends only on the Go standard library, with `pgregory.net/rapid` restricted to test files. The one exception is the separate `objctl` client CLI (`cmd/objctl`), which also uses `github.com/spf13/cobra`. Conditional metadata writes use optimistic concurrency control. When concurrent writes collide across a partition, last-writer-wins resolves the conflict using the highest hybrid logical clock, with node ID breaking ties, and every discarded write is counted and logged.
 
 ## Start here
 
@@ -39,7 +39,7 @@ Run the test suite inside the container:
 docker compose run --rm dev go test ./...
 ```
 
-Run a 100-node chaos simulation from a fixed seed; the same seed always prints the same two replay digests:
+Run a 100-node chaos simulation from a fixed seed. Using the same seed always prints the same two replay digests:
 
 ```sh
 docker compose run --rm dev go run ./cmd/objsim -scenario toy-chaos-100 -seed 3

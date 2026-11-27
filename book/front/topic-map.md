@@ -1,6 +1,6 @@
 # Topic Map
 
-Use this table to move between each topic in the book, its Go packages, and the main simulation, property, real-runtime, and fuzz tests that verify it.
+Use this table to move between each topic in the book, its Go packages, and the main tests (simulation, property, real-runtime, and fuzz) that verify it.
 
 | Topic | Chapter | Package(s) | Main tests |
 | --- | --- | --- | --- |

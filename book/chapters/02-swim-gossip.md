@@ -4,24 +4,26 @@ With the deterministic simulation testing framework from [Deterministic Simulati
 
 SWIM (Scalable Weakly-consistent Infection-style Process Group Membership) separates failure detection from dissemination at constant load per node:
 
-- **Direct and indirect probing.** Every period *T*, a node sends `Ping` to one peer. If no `Ack` arrives before timeout, it asks *k* live peers (`PingReq`) to probe the target and relay any `Ack` back, routing around one-way links and local loss at *O*(1) load.
-- **Suspicion, incarnations, and epidemic gossip.** A failed probe marks the target `suspect`, not `dead`. Updates piggyback on datagrams — each sent λ⌈log₂ *N*⌉ times — spreading in expected *O*(log *N*) periods. Each node owns a monotonic **incarnation** counter; a suspected node refutes by bumping its incarnation and gossiping `alive(inc+1)`. Only an unrefuted timeout declares `dead`. Periodic push-pull syncs repair missed gossip and heal partitions.
+- **Direct and indirect probing.** Every period *T*, a node sends `Ping` to one peer. If no `Ack` arrives before the timeout expires, it asks *k* live peers (`PingReq`) to probe the target and relay any `Ack` back. Indirect probing routes around one-way links and local loss while keeping per-node load at *O*(1).
+- **Suspicion, incarnations, and epidemic gossip.** A failed probe marks the target `suspect`, not `dead`. Membership updates piggyback on outgoing datagrams, and each update is sent λ⌈log₂ *N*⌉ times so it spreads in expected *O*(log *N*) periods. Each node owns a monotonic **incarnation** counter. When a node learns that peers suspect it, it refutes the claim by bumping its incarnation and gossiping `alive(inc+1)`. Peers declare the node `dead` only if the suspicion timer expires without a refutation. Periodic push-pull syncs repair missed gossip and heal partitions.
 
 ## How SWIM maps to this repository
 
 Package `internal/gossip` implements SWIM in [`config.go`](../../internal/gossip/config.go), [`errors.go`](../../internal/gossip/errors.go), [`member.go`](../../internal/gossip/member.go), [`wire.go`](../../internal/gossip/wire.go), and [`node.go`](../../internal/gossip/node.go).
 
-`*gossip.Node` runs on `internal/env` from [Deterministic Simulation Testing](01-deterministic-simulation.md), implementing `env.Process` (`Start`, `OnDatagram`, `OnRequest`, `EncodeState`) with only `Clock`, `Rand`, and `Transport` — no `Disk`, goroutines, or locks. Callers read `Membership` (`Members`, `Lookup`, `Subscribe`) plus `All`, `Tombstones`, `Join`, `Leave`, `Self`, `Stats`, `LastError`, and `Closed`. `Subscribe` emits synchronous `Event{Kind, Member, At}` callbacks (`EventJoined`, `EventSuspected`, `EventRecovered`, `EventDied`, `EventLeft`). Wire errors register at `CodeAppMin+16..+20` (`80..84` via `Codes()`/`CodeTable()`) for `ErrMalformed`, `ErrNotMember`, `ErrClosed`, `ErrJoinFailed`, and `ErrViewFull`.
+`*gossip.Node` runs on `internal/env` from [Deterministic Simulation Testing](01-deterministic-simulation.md) and implements `env.Process` (`Start`, `OnDatagram`, `OnRequest`, and `EncodeState`). It depends only on `Clock`, `Rand`, and `Transport`, with no `Disk`, goroutines, or locks.
+
+Callers read membership through `Membership` (`Members`, `Lookup`, and `Subscribe`), along with `All`, `Tombstones`, `Join`, `Leave`, `Self`, `Stats`, `LastError`, and `Closed`. `Subscribe` emits synchronous `Event{Kind, Member, At}` callbacks for `EventJoined`, `EventSuspected`, `EventRecovered`, `EventDied`, and `EventLeft`. Wire errors register at `CodeAppMin+16..+20` (`80..84` via `Codes()`/`CodeTable()`) for `ErrMalformed`, `ErrNotMember`, `ErrClosed`, `ErrJoinFailed`, and `ErrViewFull`.
 
 ### Merge lattice and self-refutation
 
-In `member.go`, each entry is `Member{ID, Region, Incarnation, State}` ordered `StateAlive < StateSuspect < StateDead < StateLeft`. `View` merges updates via `Supersedes(a, b)` on `(Incarnation, State, Region)` — a commutative, idempotent max-lattice where any arrival order yields the same table.
+In `member.go`, each entry is `Member{ID, Region, Incarnation, State}`, with states ordered `StateAlive < StateSuspect < StateDead < StateLeft`. `View` merges updates through `Supersedes(a, b)`, comparing `(Incarnation, State, Region)` in that order. Because that comparison is a commutative, idempotent max-lattice, updates arriving in any order produce the same table.
 
-In `node.go`, updates about self bypass the lattice. Any claim at `inc >= own` other than `alive` at the node's incarnation and region triggers refutation to `claim + 1`, queuing `alive`. A node never marks itself suspect or dead, and its incarnation never decreases; at `math.MaxUint32`, refutation saturates (`Stats.RefuteOverflows`).
+In `node.go`, updates about self bypass the lattice. Any claim about the local node at `inc >= own` other than `alive` at its current incarnation and region triggers refutation: the node raises its incarnation to `claim + 1` and queues an `alive` update. A node never marks itself suspect or dead, and its incarnation never decreases. At `math.MaxUint32`, refutation saturates and records the overflow in `Stats.RefuteOverflows`.
 
 ### Probing and indirect relays
 
-In `node.go`, live peers (excluding self) are probed in shuffled round-robin order; new joiners take a random remaining slot in *O*(1) time, skipping dead or left entries. Every `ProbeInterval` (1 s), an unacked probe marks its target `suspect`; the node then pings the next peer (`KindPing`) and arms `ProbeTimeout` (400 ms). On timeout, it sends `KindPingReq` to `IndirectProbes` (*k* = 3) distinct random live helpers.
+In `node.go`, each node probes live peers (excluding self) in shuffled round-robin order, skipping dead or left entries. New joiners take a random remaining slot in *O*(1) time. Every `ProbeInterval` (1 s), if the previous probe is still unacked, the node marks that target `suspect`. It then sends `KindPing` to the next peer and arms `ProbeTimeout` (400 ms). If `ProbeTimeout` fires without an ack, the node sends `KindPingReq` to `IndirectProbes` (*k* = 3) distinct random live helpers.
 
 ```mermaid
 sequenceDiagram
@@ -63,15 +65,15 @@ sequenceDiagram
            │                │                │
 ```
 
-A helper probes `Target` under its own sequence number, stores the relay in `map[uint32]relay` with an expiry FIFO, and forwards the first matching `KindAck` under the requester's sequence number. Relays expire after one `ProbeInterval`, prune on arrival and ticks, and cap at `MaxRelays` (1,024; `Stats.RelaysDropped`). Failed `KindPing` sends allocate no slot.
+A helper probes `Target` under its own sequence number, stores the relay in `map[uint32]relay` alongside an expiry FIFO, and forwards the first matching `KindAck` back under the requester's sequence number. Relays expire after one `ProbeInterval`. The helper prunes expired relays on arrival and on ticks, and caps active relays at `MaxRelays` (1,024), counting drops in `Stats.RelaysDropped`. If sending `KindPing` fails, the helper allocates no slot.
 
 ### Suspicion, piggybacking, and burial
 
-In `config.go` and `node.go`, entering `StateSuspect` starts a timer for `SuspicionMult × ⌈log₂ N⌉ × ProbeInterval` (multiplier 4, *N* = live count including self, ⌈log₂ *N*⌉ ≥ 1); leaving cancels it, expiry promotes to `StateDead`.
+In `config.go` and `node.go`, entering `StateSuspect` starts a timer for `SuspicionMult × ⌈log₂ N⌉ × ProbeInterval`, where the multiplier is 4, *N* is the live count including self, and ⌈log₂ *N*⌉ ≥ 1. Leaving `StateSuspect` cancels the timer; if it expires first, the node promotes the member to `StateDead`.
 
-The gossip queue holds one entry per member. Outgoing datagrams pack updates within `MaxPacket` (1,400 B; `MinPacket` = 781 B) by priority: leave notices, the destination's non-alive entry (so a suspected or dead peer hears about itself immediately even after the queue drains), and queued updates sorted by fewest transmits, newest first. Entries drop after `RetransmitMult × ⌈log₂ N⌉` transmits (multiplier 4).
+The gossip queue holds at most one entry per member. Outgoing datagrams pack updates within `MaxPacket` (1,400 B, with `MinPacket` = 781 B) in priority order: first leave notices, then the destination's non-alive entry (so a suspected or dead peer hears about itself immediately even after the queue drains), and finally queued updates sorted by fewest transmits, newest first. Entries drop from the queue after `RetransmitMult × ⌈log₂ N⌉` transmits (multiplier 4).
 
-Deleting dead entries outright fails twice: peers purging at different times re-infect each other via sync, and stale `alive(0)` replays resurrect dead nodes.
+Deleting dead entries outright fails in two ways: peers purging at different times re-infect each other via sync, and stale `alive(0)` replays resurrect dead nodes.
 
 ```mermaid
 graph TD
@@ -112,36 +114,36 @@ graph TD
 └────────────────┘          └──────────────────┘
 ```
 
-`internal/gossip` keeps a bounded **tombstone** (buried-verdict) floor:
+To handle both cases, `internal/gossip` keeps a bounded **tombstone** (buried-verdict) floor:
 
-1. **Retention.** `dead`/`left` verdicts stay in the view for `DeadRetention` (5 min); stranger verdicts from sync are not gossiped.
-2. **Burial.** On expiry, the entry moves to a tombstone (`MaxTombstones` = 4,096, oldest evicted first).
-3. **Old news.** Non-superseding `dead`/`left` updates for a tombstoned ID are dropped. Stale `alive`/`suspect` claims reinstate the verdict for one `DeadRetention` (`Stats.Reinstated`, no event, not queued) so sync replies and destination-led packets force a wiped node to refute to `verdict + 1`. A higher incarnation removes the tombstone and rejoins.
+1. **Retention.** `dead`/`left` verdicts stay in the view for `DeadRetention` (5 min). Stranger verdicts learned through sync stay in the view without being gossiped.
+2. **Burial.** On expiry, the entry moves to a tombstone table capped at `MaxTombstones` (4,096), evicting the oldest entry first.
+3. **Old news.** Non-superseding `dead`/`left` updates for a tombstoned ID are dropped. A stale `alive`/`suspect` claim reinstates the buried verdict for one `DeadRetention` period — incrementing `Stats.Reinstated` without emitting an event or queuing gossip — so sync replies and destination-led packets force a wiped node to refute to `verdict + 1`. A higher incarnation removes the tombstone and lets the node rejoin.
 
 ### Join, sync, leave, and wire format
 
-In `node.go`, `Join` and periodic sync share one push-pull RPC (`KindSyncReq`/`KindSyncResp` carrying the full view). `Join` dials all seeds concurrently, succeeds on the first valid reply, or joins errors with `ErrJoinFailed`. Seeds from `Config.Seeds` and `Join` are remembered (`MaxSeeds` = 256). Every `SyncInterval` (15 s, jittered) a node syncs with one random live peer and one heal candidate from `{dead view entries} ∪ {dead tombstones} ∪ {remembered non-live seeds}` — never `StateLeft`. A lonely node retries `Join` once per `ProbeInterval` (`Stats.Rejoins`).
+In `node.go`, `Join` and periodic sync share one push-pull RPC (`KindSyncReq`/`KindSyncResp`) carrying the full view. `Join` dials all seeds concurrently, succeeding on the first valid reply or joining the errors with `ErrJoinFailed`. A node remembers seeds from both `Config.Seeds` and `Join` calls up to `MaxSeeds` (256). Every `SyncInterval` (15 s, jittered), the node syncs with one random live peer and one heal candidate drawn from `{dead view entries} ∪ {dead tombstones} ∪ {remembered non-live seeds}`, never `StateLeft`. A lonely node retries `Join` once per `ProbeInterval` (counted in `Stats.Rejoins`).
 
-`Leave` marks self `StateLeft`, replaces any queued `StateAlive` self entry, gossips `StateLeft` to every live peer, stops timers, and closes (`ErrClosed` on further calls; datagrams in `Stats.DroppedClosed`).
+`Leave` marks self `StateLeft`, replaces any queued `StateAlive` self entry, gossips `StateLeft` to every live peer, stops timers, and closes the node. Further calls fail with `ErrClosed`, and late datagrams are counted in `Stats.DroppedClosed`.
 
-In `wire.go`, big-endian `Version` 1 frames `version | kind | seq | [target for ping-req] | count | updates...`, separating datagrams (`KindPing`, `KindAck`, `KindPingReq`, `KindGossip`) from syncs (`KindSyncReq`, `KindSyncResp`). Canonical decoding checks minimum bytes before allocating and rejects trailing bytes (`ErrMalformed`), so `Encode(Decode(b)) == b`.
+In `wire.go`, big-endian `Version` 1 frames follow the layout `version | kind | seq | [target for ping-req] | count | updates...`. The format separates datagrams (`KindPing`, `KindAck`, `KindPingReq`, `KindGossip`) from syncs (`KindSyncReq`, `KindSyncResp`). Canonical decoding checks minimum byte lengths before allocating and rejects trailing bytes with `ErrMalformed`, so `Encode(Decode(b)) == b`.
 
 ### Design choices and what each costs
 
-- **No authentication.** Trusts datagram senders; a forged `dead(id, MaxUint32)` saturates refutation and evicts that ID permanently.
-- **Volatile incarnations.** Nothing writes to `env.Disk`; a wiped node restarts at 0 and learns its prior entry or tombstone via join or sync.
-- **Fixed logarithmic suspicion timeout (no Lifeguard).** No local health multiplier or confirmation shortening; a stalled node does not widen its timeouts.
-- **Count-bounded full-view sync (`MaxMembers`).** Caps at `MaxUpdates` (65,535) for the `uint16` count; payloads grow linearly with *N*, and long IDs can hit the 16 MiB request cap (`env.ErrTooLarge`).
-- **Bounded tombstones (`4,096`) and relays (`1,024`).** Keeps state bounded and `onAck` *O*(1); evicting an old tombstone forgets its floor, and duplicate `PingReq`s hold extra relay slots until expiry.
+- **No authentication.** Nodes trust datagram senders. A forged `dead(id, MaxUint32)` saturates refutation and evicts that ID permanently.
+- **Volatile incarnations.** Nothing writes to `env.Disk`. A wiped node restarts at 0 and learns its prior entry or tombstone through join or sync.
+- **Fixed logarithmic suspicion timeout (no Lifeguard).** The protocol omits a local health multiplier and confirmation shortening, so a stalled node does not widen its timeouts.
+- **Count-bounded full-view sync (`MaxMembers`).** Membership caps at `MaxUpdates` (65,535) to fit the wire `uint16` count. Payloads grow linearly with *N*, and long IDs can still hit the 16 MiB request cap (`env.ErrTooLarge`).
+- **Bounded tombstones (`4,096`) and relays (`1,024`).** Fixed caps keep state bounded and `onAck` *O*(1). The cost is that evicting an old tombstone forgets its floor, and duplicate `PingReq`s hold extra relay slots until expiry.
 - **Uniform `MaxPacket`.** Oversized inbound datagrams drop silently as malformed.
 
 ### Testing on the simulator
 
-`internal/gossip/dst_test.go` runs every scenario on `internal/sim` via `simtest.RequireDeterministic` — four memory-bounded shards for 3-region convergence (5–10% link loss, *N*/10 late joiners, *N*/20 crashes, *N*/20 leaves over 30 s) and `simtest.Sweep` for crash detection, 300 s one-way links with an indirect-probe canary, short and post-retention partition heals, purge stability, and wiped restarts.
+`internal/gossip/dst_test.go` runs every scenario on `internal/sim` via `simtest.RequireDeterministic`. Three-region convergence runs across four memory-bounded shards under 5–10% link loss, *N*/10 late joiners, *N*/20 crashes, and *N*/20 leaves over 30 s. `simtest.Sweep` covers crash detection, 300 s one-way links with an indirect-probe canary, short and post-retention partition heals, purge stability, and wiped restarts.
 
 ## Key pieces in code
 
-Merge lattice in [`internal/gossip/member.go`](../../internal/gossip/member.go):
+`Supersedes` in [`internal/gossip/member.go`](../../internal/gossip/member.go) defines the merge lattice:
 
 ```go
 func Supersedes(a, b Member) bool {
@@ -235,18 +237,18 @@ Measurements come from the 4-core Docker container, with every seed double-run v
   | 50 | 6 | 1 / 18 / 26 / 29 | 4.8 (cap 48) | 3.027 / 3.778 (cap 5.000) |
   | 100 | 7 | 10 / 26 / 32 / 34 | 4.9 (cap 56) | 2.905 / 3.554 (cap 5.000) |
 
-  Sync RPCs (up to two per node per `SyncInterval`) are excluded. False deaths were 0 across 1,500+ convergence and 500+ crash-detection runs. Adversarial scaling (8 seeds at *N* = 20, 50, 100, 200, crash at heal) gave maxima of 25.25 s, 28.50 s, 34.50 s, and 38.75 s (max ÷ ⌈log₂ *N*⌉ in 4.75–5.05).
-- **Detection, asymmetric links, and canary.** `TestSWIMCrashDetectionDST` (*N* = 20, 5% loss, 500 seeds): 21.5 / 23.0 / 27.0 / 28.0 s (bound 40 s). `TestSWIMAsymmetricLinkDST` (*N* = 12, 300 s one-way link, 500 seeds): 0 suspicions, 0 deaths. `TestCanaryNoIndirectProbe` (indirect probes off): 416–543 suspicions/seed (median 492), 0 evictions because targets refuted in time — showing why asserting zero suspicions matters.
-- **Partition heal, purge, and restart.** `TestSWIMPartitionHealDST` (*N* = 12, 500 seeds): 4.0 / 6.5 / 10.5 / 11.5 s (bound 60 s). `TestSWIMLongPartitionHealDST` (`DeadRetention` = 20 s): 2.5 / 7.0 / 14.5 / 16.0 s with a cross-cut seed and 2.5 / 12.0 / 29.0 / 35.0 s with tombstones only (bound 90 s). `TestDeadEntriesStayPurgedDST` (5 nodes, watched 3 × `DeadRetention` past purge): each victim purged once per survivor, zero reinstatements. `TestSWIMRestartSameIDDST` (500 seeds): wiped restarts converged within 30 s on both retained and tombstoned paths.
-- **Properties, fuzzing, race, and coverage.** Coverage in `internal/gossip` is 97.4% (remaining branches are defensive). `TestPropViewMergeIsCommutative` and `TestPropIncarnationMonotonic` (`propRecordMonotonicAcrossPurge`) passed 2,000 `rapid` checks. `FuzzGossipWire` (30 s) and `FuzzViewMergeLaws` (30 s; checked by `TestFuzzSeedsDrawNonEmptyViews`) found no crashers. `go test -race` passed (75 s repo-wide; 52.5 s in `internal/gossip`). The 500-seed sweep took 484.1 s across four shards (~82–132 MB peak vs. 5.1 GB OOM if all 500 ran concurrently).
-- **Adversarial testing.** A 73-check harness broke 4 checks on run 1 (`retention-monotonicity`, `stale-replay-after-purge`, `partition-heal-retained-false`, `default-retention-long-partition`). With code audits (cross-peer resurrection, unbounded `relays`, views past `MaxUpdates`, synchronous encode-error callbacks, region-mismatch refutation, duplicate self entries on `Leave`), those drove tombstones, remembered `Join` seeds, and hard caps. Run 2 held 72/73; `relay-once-original-sequence` relays to an unregistered `"target"` (`env.ErrUnreachable`) yet expects a synthetic `Ack` to forward. Dropping unsent relays is intentional, verified by `TestProbeAndIndirectProbe`, `TestRelayBounds`, and `TestSWIMAsymmetricLinkDST`.
+  The datagram counts exclude sync RPCs (up to two per node per `SyncInterval`). False deaths were 0 across 1,500+ convergence runs and 500+ crash-detection runs. Adversarial scaling (8 seeds at *N* = 20, 50, 100, and 200, with a crash at heal) gave maxima of 25.25 s, 28.50 s, 34.50 s, and 38.75 s, keeping max ÷ ⌈log₂ *N*⌉ between 4.75 and 5.05.
+- **Detection, asymmetric links, and canary.** In `TestSWIMCrashDetectionDST` (*N* = 20, 5% loss, 500 seeds), detection took 21.5 / 23.0 / 27.0 / 28.0 s against a 40 s bound. `TestSWIMAsymmetricLinkDST` (*N* = 12, 300 s one-way link, 500 seeds) produced 0 suspicions and 0 deaths. With indirect probes off, `TestCanaryNoIndirectProbe` produced 416–543 suspicions per seed (median 492) and 0 evictions because targets refuted in time — showing why asserting zero suspicions matters.
+- **Partition heal, purge, and restart.** `TestSWIMPartitionHealDST` (*N* = 12, 500 seeds) healed in 4.0 / 6.5 / 10.5 / 11.5 s against a 60 s bound. `TestSWIMLongPartitionHealDST` (`DeadRetention` = 20 s) healed in 2.5 / 7.0 / 14.5 / 16.0 s with a cross-cut seed and 2.5 / 12.0 / 29.0 / 35.0 s with tombstones only, against a 90 s bound. `TestDeadEntriesStayPurgedDST` watched 5 nodes for 3 × `DeadRetention` past purge: each victim was purged once per survivor, with zero reinstatements. In `TestSWIMRestartSameIDDST` (500 seeds), wiped restarts converged within 30 s on both retained and tombstoned paths.
+- **Properties, fuzzing, race, and coverage.** Coverage in `internal/gossip` is 97.4%, with the remaining branches defensive. `TestPropViewMergeIsCommutative` and `TestPropIncarnationMonotonic` (`propRecordMonotonicAcrossPurge`) passed 2,000 `rapid` checks. `FuzzGossipWire` and `FuzzViewMergeLaws` (checked by `TestFuzzSeedsDrawNonEmptyViews`) each ran 30 s with no crashers. `go test -race` passed in 75 s repo-wide and 52.5 s in `internal/gossip`. The 500-seed sweep took 484.1 s across four shards, peaking at ~82–132 MB compared to a 5.1 GB OOM if all 500 ran concurrently.
+- **Adversarial testing.** A 73-check harness broke 4 checks on run 1: `retention-monotonicity`, `stale-replay-after-purge`, `partition-heal-retained-false`, and `default-retention-long-partition`. Together with code audits — which caught cross-peer resurrection, unbounded `relays`, views past `MaxUpdates`, synchronous encode-error callbacks, region-mismatch refutation, and duplicate self entries on `Leave` — those findings drove tombstones, remembered `Join` seeds, and hard caps. On run 2, 72 of 73 checks held. The remaining failure, `relay-once-original-sequence`, relays to an unregistered `"target"` (failing with `env.ErrUnreachable`) yet expects a synthetic `Ack` to forward. Dropping unsent relays is intentional and is verified by `TestProbeAndIndirectProbe`, `TestRelayBounds`, and `TestSWIMAsymmetricLinkDST`.
 
 ### Narrowed claims
 
-1. **Monotonicity and no-resurrection across purges.** *Narrowed:* a node's record (view entry, else tombstone) never moves backward in `Supersedes` order, dead/left entries stay purged without re-gossip storms, and stale `alive` replays cannot revive a buried member — *while fewer than `MaxTombstones` (4,096) later burials occur on that node*. *Why:* FIFO eviction forgets older tombstones, reopening `alive(0)` acceptance; bursts above 4,096 deaths across staggered peer purges can re-admit evicted entries for one `DeadRetention` (without re-gossip). Stranger verdicts from sync also persist one `DeadRetention` on the learner.
-2. **Long partition re-merge.** *Narrowed:* healed halves re-merge *if at least one node holds a reachable remembered seed (≤ 256) or a dead view entry / tombstone of an up peer across the cut*. *Why:* SWIM has no external discovery; if cross-cut seeds are down and both sides bury over 4,096 other members, no cross-cut address remains. Many tombstones dilute uniform heal picks (expected first contact ≈ `SyncInterval × h / (u × m)` for *m* nodes, *h* candidates, *u* up peers across the cut).
+1. **Monotonicity and no-resurrection across purges.** *Narrowed:* a node's record (its view entry, or its tombstone once buried) never moves backward in `Supersedes` order, dead/left entries stay purged without re-gossip storms, and stale `alive` replays cannot revive a buried member — *while fewer than `MaxTombstones` (4,096) later burials occur on that node*. *Why:* FIFO eviction forgets older tombstones, which reopens `alive(0)` acceptance. Bursts above 4,096 deaths across staggered peer purges can re-admit evicted entries for one `DeadRetention` (without re-gossip). Stranger verdicts from sync also persist one `DeadRetention` on the learner.
+2. **Long partition re-merge.** *Narrowed:* healed halves re-merge *if at least one node holds a reachable remembered seed (≤ 256) or a dead view entry / tombstone of an up peer across the cut*. *Why:* SWIM has no external discovery. If cross-cut seeds are down and both sides bury over 4,096 other members, no cross-cut address remains. Many tombstones also dilute uniform heal picks: expected first contact is roughly `SyncInterval × h / (u × m)` for *m* nodes, *h* candidates, and *u* up peers across the cut.
 3. **Restart with lost state and the same ID.** *Narrowed:* wiped nodes rejoin above their prior incarnation whenever any reachable peer holds the entry or tombstone — *unless it already saturated at `math.MaxUint32`*. *Why:* incarnations never wrap.
-4. **View capacity vs. message bytes.** *Narrowed:* `Config.MaxMembers` (≤ 65,535) bounds entry count for the wire `uint16`, *not* byte size. *Why:* 65,535 long-ID entries exceed the 16 MiB request cap (`env.ErrTooLarge`), requiring a lower `MaxMembers`.
+4. **View capacity vs. message bytes.** *Narrowed:* `Config.MaxMembers` (≤ 65,535) bounds entry count for the wire `uint16`, *not* byte size. *Why:* 65,535 long-ID entries exceed the 16 MiB request cap (`env.ErrTooLarge`), which requires a lower `MaxMembers`.
 
 ### What the tests do not prove
 
@@ -258,7 +260,10 @@ Next, [Reed-Solomon Erasure Coding](03-reed-solomon-erasure-coding.md) builds du
 
 - **Protocol:** [`config.go`](../../internal/gossip/config.go), [`errors.go`](../../internal/gossip/errors.go), [`member.go`](../../internal/gossip/member.go), [`wire.go`](../../internal/gossip/wire.go), [`node.go`](../../internal/gossip/node.go) under `internal/gossip/`.
 - **Unit and regression tests:** [`member_test.go`](../../internal/gossip/member_test.go), [`wire_test.go`](../../internal/gossip/wire_test.go) ([`testdata/wire-golden.txt`](../../internal/gossip/testdata/wire-golden.txt)), [`node_test.go`](../../internal/gossip/node_test.go), [`repair_test.go`](../../internal/gossip/repair_test.go) (`TestDeadEntryLifetime`, `TestJoinSeedsAreRemembered`, `TestRelayBounds`, `TestViewBounds`).
-- **Properties, fuzz, and simulation:** [`prop_test.go`](../../internal/gossip/prop_test.go) (`TestPropViewMergeIsCommutative`, `TestPropIncarnationMonotonic`, `FuzzViewMergeLaws`, [`testdata/merge-seeds.txt`](../../internal/gossip/testdata/merge-seeds.txt)); [`fuzz_test.go`](../../internal/gossip/fuzz_test.go) (`FuzzGossipWire`); [`dst_test.go`](../../internal/gossip/dst_test.go) (`TestSWIMConvergenceDST`, `TestSWIMAsymmetricLinkDST`, `TestCanaryNoIndirectProbe`, `TestSWIMCrashDetectionDST`, `TestSWIMPartitionHealDST`, `TestSWIMRefutationDST`, `TestSWIMRestartSameIDDST`, `TestJoinNoReachableSeedDST`, `TestDeadEntriesStayPurgedDST`, `TestSWIMLongPartitionHealDST`, [`testdata/seeds.txt`](../../internal/gossip/testdata/seeds.txt)).
+- **Properties, fuzz, and simulation:**
+  - [`prop_test.go`](../../internal/gossip/prop_test.go): `TestPropViewMergeIsCommutative`, `TestPropIncarnationMonotonic`, `FuzzViewMergeLaws`, and [`testdata/merge-seeds.txt`](../../internal/gossip/testdata/merge-seeds.txt).
+  - [`fuzz_test.go`](../../internal/gossip/fuzz_test.go): `FuzzGossipWire`.
+  - [`dst_test.go`](../../internal/gossip/dst_test.go): `TestSWIMConvergenceDST`, `TestSWIMAsymmetricLinkDST`, `TestCanaryNoIndirectProbe`, `TestSWIMCrashDetectionDST`, `TestSWIMPartitionHealDST`, `TestSWIMRefutationDST`, `TestSWIMRestartSameIDDST`, `TestJoinNoReachableSeedDST`, `TestDeadEntriesStayPurgedDST`, `TestSWIMLongPartitionHealDST`, and [`testdata/seeds.txt`](../../internal/gossip/testdata/seeds.txt).
 
 Replay a pinned 20-node convergence seed or run the asymmetric-link test with its canary:
 
