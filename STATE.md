@@ -167,6 +167,12 @@ docs/knowledge/chunk-07-e2e.md.
    pinned defects stay covered by named canaries (the lone-wipe canary was
    repinned to the explicit pinnedLoneWipe schedule under seed 11, assertions
    unchanged).
+   DONE (owner ruling, Nick 2026-11-28: "keep it as a second canary"): the pre-change
+   organic wipe trajectory (seed 166963932986536, plan drawn from the run stream, guard
+   off) is the second lone-wipe canary, TestCanaryE7OrganicLoneWipeTrajectoryIsCaught,
+   with guard-on control TestOrganicLoneWipeIsSkippedByTheGuard and a drift check
+   against the pinned organicLoneWipePlan. Landed in 8e2fd14. Report:
+   /root/runs/objstore-second-canary-report.md.
 
 ## Main reconciled and pushed (2026-11-28)
 
@@ -226,11 +232,6 @@ Nothing. No active build, review or prose run.
 
 ## Open items
 
-- From the DST fuzz follow-ups, owner item for Nick: Fable's review notes the pre-change wipe
-  trajectory (seed 166963932986536 under the old run-stream scheme, guard off) still
-  reproduces organically — Nick's call whether to keep it as a second canary. (The chapter 8
-  prose item is CLOSED by aedbeb6: the chapter now names pinnedLoneWipe under seed 11, and
-  describes the seed prefix, explicit plans, the shrinker and FuzzNodeOps.)
 
 - From the cleanup phase, for Nick to accept or direct otherwise (none blocks anything):
   (1) the plan page was taken off the site (the mission did not name it; it was the one
