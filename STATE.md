@@ -232,6 +232,13 @@ Nothing. No active build, review or prose run.
 
 ## Open items
 
+- Prose follow-up for the second lone-wipe canary (8e2fd14): `agent_work/gates/ci-prose.sh
+  6341276 39e8da9` fails rule (a) because the new test comments in
+  test/e2e/pinned_schedules_test.go and canary_test.go were written by Opus (the brief asked
+  for a provenance comment) and there is no Neon prose commit. Next: a Neon prose pass over
+  those comments (commit with trailer "Prose-By: Gemini 4 Neon"), then rerun ci-prose.sh.
+  Owner: Fable to dispatch.
+
 
 - From the cleanup phase, for Nick to accept or direct otherwise (none blocks anything):
   (1) the plan page was taken off the site (the mission did not name it; it was the one
