@@ -23,7 +23,9 @@ Status: PHASE 2 (BUILD) COMPLETE, 2026-11-23, and the CLEANUP PHASE (rename to O
 prose cleanup) COMPLETE, 2026-11-24 — see "Cleanup phase" below. Every chunk is landed on main:
 Step 0, 0a, 0b, the five protocol chunks (1–5), Chunk 6 (integration, f64aa11), Chunk 7
 (end-to-end suite and hardening, d618607) and Chunk 8 (publishing finish, fbb0e2a). The book is
-live at the new URL. Observability phase is READY on feat/observability (awaiting owner landing/merge). See its section below. Prior-phase done markers: /root/runs/objstore-phase2-done.txt and
+live at the new URL. Observability, objload, the DST fuzz follow-ups and the Clarity rewrite of
+the Pages book are all LANDED on main and pushed (2026-11-28; see "Main reconciled and pushed"
+below). Prior-phase done markers: /root/runs/objstore-phase2-done.txt and
 /root/runs/objstore-cleanup-done.txt.
 
 Seats (this project only): Fable orchestrates, gates and lands; Opus writes
@@ -76,7 +78,7 @@ command check on a clean clone; site lint clean (22 pages); sweep part 1 empty; 
 the new URL, all pages HTTP 200. No full gate was run in this phase (by the mission).
 The GitHub description is Neon's draft (agent_work/09-cleanup/repo-description.txt).
 
-## Observability phase — READY (2026-11-24)
+## Observability phase — LANDED on main (2026-11-24/25)
 
 Goal/spec: [observability plan](agent_work/10-observability/PLAN.md), including the owner's
 CSV-disk-flush / DuckDB-analysis amendment. Core A0/A1, erasure catalogue cleanup, Stage C
@@ -124,16 +126,12 @@ Reusable checks/query commands: [work-scripts](work-scripts/README.md).
 CSV is the runtime disk sink; DuckDB is analysis over finalized CSV. No runtime DuckDB
 writer was introduced. No push, main merge or publication occurred.
 
-Next, in order:
-1. Owner/conductor: run any desired full landing gate and merge/push `feat/observability` to `main`.
+Landed: `feat/observability` is fully contained in origin/main (Nick merged and pushed it,
+2026-11-25). The leftover `work/obs-*` branches hold only commits whose content reached main in
+later or reworked form (checked 2026-11-28; see /root/runs/objstore-reconcile-report.md). The
+original interrupted `10-obs-*` worktrees are still on disk, untouched.
 
-Resume: target `feat/observability` is in `/root/Software/object-store` and is **READY** for owner
-landing review. No background build, review, or metrics process remains. All resumed/reviewer
-worktrees were cleaned; original interrupted `10-obs-{core,components,runtime,adapters}` worktrees
-remain preserved untouched. Done markers: `/root/runs/objstore-obs-rest-done.txt`,
-`/root/runs/objstore-obs-neon2-done.txt`.
-
-## DST fuzz follow-ups (2026-11-25) — LANDED
+## DST fuzz follow-ups (2026-11-25) — LANDED and pushed (2026-11-28)
 
 Test-only follow-ups from Fable's analysis of the Kothari fuzzing talk (section A),
 directed by Nick ("do the 3 options for both"). Opus built on
@@ -170,10 +168,24 @@ docs/knowledge/chunk-07-e2e.md.
    repinned to the explicit pinnedLoneWipe schedule under seed 11, assertions
    unchanged).
 
+## Main reconciled and pushed (2026-11-28)
+
+Local main (DST follow-ups, merged locally only) and origin/main (Nick's objload 0c1a254 and
+metrics-stack make targets 31f9edc) had diverged. Landed by merge, no rebase, no force-push:
+fast-forward to the Clarity rewrite of the Pages book (b76d1b8, Neon), merge of origin/main
+(fa3987e, no conflicts), chapter 8 accuracy update for the DST landing (aedbeb6, Neon with the
+Clarity skill, reviewed against the code by Opus). Full suite green (`go test -p 2 -timeout 30m
+./...` in the dev container), site lint clean (22 pages), deployed-site link check clean.
+Report: /root/runs/objstore-reconcile-report.md.
+
+Known and left alone: the CI prose-provenance step is red for this push, as it already was for
+Nick's own pushes since 2026-11-25 (direct commits without the `Prose-By` trailer, comment-bearing
+merges that are not chunk landings). The fast lane itself is green. Owner: Nick, to accept or
+direct otherwise.
+
 ## In progress
 
-Observability phase is READY on `feat/observability` (awaiting owner landing/merge).
-No active build or review run. See the observability section above for SHAs and evidence.
+Nothing. No active build, review or prose run.
 
 ## Per-chunk pipeline (as run for chunks 1–5; worked examples in each agent_work/<slug>/)
 
@@ -210,12 +222,11 @@ No active build or review run. See the observability section above for SHAs and 
 
 ## Open items
 
-- From the DST fuzz follow-ups, owner prose items for Nick: (1)
-  book/chapters/08-end-to-end-and-hardening.md:240 still ties the lone-wipe canary
-  to seed 166963932986536; the canary now replays the explicit pinnedLoneWipe
-  schedule under seed 11. (2) Fable's review notes the pre-change wipe trajectory
-  (seed 166963932986536 under the old run-stream scheme, guard off) still
-  reproduces organically — Nick's call whether to keep it as a second canary.
+- From the DST fuzz follow-ups, owner item for Nick: Fable's review notes the pre-change wipe
+  trajectory (seed 166963932986536 under the old run-stream scheme, guard off) still
+  reproduces organically — Nick's call whether to keep it as a second canary. (The chapter 8
+  prose item is CLOSED by aedbeb6: the chapter now names pinnedLoneWipe under seed 11, and
+  describes the seed prefix, explicit plans, the shrinker and FuzzNodeOps.)
 
 - From the cleanup phase, for Nick to accept or direct otherwise (none blocks anything):
   (1) the plan page was taken off the site (the mission did not name it; it was the one
@@ -291,8 +302,10 @@ No active build or review run. See the observability section above for SHAs and 
 - C4 set: docs/c4/ (c4-sdk bundle model.json, nine diagram files; 07 is
   07-component-occ.md). Every protocol package is drawn as built; redrawn as built at the Chunk 6 landing (a node core implements every package's
   interfaces; no protocol package calls another).
-- Neon routes: direct (google/gemini-4-neon via opencode) is primary;
-  OpenRouter fallback is out of credits until 2026-12-01. Probe with
+- Neon routes (2026-11-28): the direct Gemini route is at its monthly spend cap and
+  Antigravity's weekly quota is out until 2026-12-03; the OpenRouter route works:
+  `opencode run --auto --variant high -m openrouter/google/gemini-4-neon` with
+  /root/Software/.secrets/yt-transcribe.env sourced (example: /root/runs/objstore-reconcile-neon-run.sh). Probe with
   agent_work/orch/seat-probe.sh before each chunk's first Neon stage. Neon (opencode) cannot
   read files outside its worktree: copy each brief into agent_work/<chunk>/ and launch with
   that path. Run
@@ -300,8 +313,6 @@ No active build or review run. See the observability section above for SHAs and 
 
 ## Resume
 
-Phase 2 and cleanup are complete. The observability phase is READY on `feat/observability`
-after Stage C and Neon's second final pass (see the observability section above and
-`/root/runs/objstore-obs-neon2-done.txt`). No background run needs resuming. No push,
-main merge, or publication was performed; owner retains landing authority. Original
-interrupted worktrees remain retained.
+Every phase is landed on main and pushed (2026-11-28). No background run needs resuming.
+Open owner items are listed under "Open items". Original interrupted observability worktrees
+remain on disk.
