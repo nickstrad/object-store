@@ -350,12 +350,12 @@ func TestCanaryE7WipingTheOnlyCopyOfAnAcknowledgedWriteIsCaught(t *testing.T) {
 	expectCanaryFailure(t, s, loneWipeCaught)
 }
 
-// TestCanaryE7OrganicLoneWipeTrajectoryIsCaught is the second canary for the
-// lone-holder wipe: it replays the pre-change organic trajectory (seed
-// 166963932986536 with the plan drawn from the run stream; see
-// organicLoneWipePlan for its provenance) with the guard disabled and proves
-// the lineage oracle flags the unrecorded loss. It complements the pinned
-// schedule above with the fuzzer's original, differently shaped path.
+// TestCanaryE7OrganicLoneWipeTrajectoryIsCaught serves as the second
+// lone-holder wipe canary alongside pinnedLoneWipe above. With the wipe guard
+// off, it replays seed 166963932986536 on the pre-f3b6c06 run-stream scheme
+// (see organicLoneWipePlan for provenance) and confirms the lineage oracle
+// catches the unrecorded loss along the fuzzer's original, differently shaped
+// path.
 func TestCanaryE7OrganicLoneWipeTrajectoryIsCaught(t *testing.T) {
 	requireOrganicLoneWipePlan(t)
 	var st nemesisStats

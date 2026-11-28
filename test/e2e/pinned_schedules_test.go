@@ -197,26 +197,27 @@ func TestPinnedLoneWipeIsSkippedByTheGuard(t *testing.T) {
 	}
 }
 
-// organicLoneWipeSeed is the seed of the pre-change organic lone-holder wipe
-// trajectory.
+// organicLoneWipeSeed holds the E7 sweep seed that originally triggered an
+// unguarded lone-holder wipe under the old run-stream scheme.
 const organicLoneWipeSeed = 166963932986536
 
-// organicLoneWipePlan is the plan randomPlan draws from the run stream
-// e2e/nemesis (the pre-change scheme) for organicLoneWipeSeed with e7Cycles
-// cycles of e7Chaos. It is kept as data only to detect drift: the trajectory
-// is replayed by drawing the plan from n.r, because that draw consumes the
-// run stream and so shapes the traffic and entry nodes that follow.
+// organicLoneWipePlan snapshots the 15-op schedule that randomPlan draws from
+// the run stream e2e/nemesis for organicLoneWipeSeed (e7Cycles cycles of
+// e7Chaos). It serves solely as a drift check; the replay itself draws from
+// n.r because consuming the run stream determines the traffic and entry nodes
+// that follow.
 //
-// Provenance: the E7 sweep found seed 166963932986536 (testdata/seeds.txt),
-// on which, with the lone-holder wipe guard off, a wipe destroys the only
-// copy of an acknowledged tag write on w/k06 entered through n000. When plan
-// generation moved to its own stream (f3b6c06) the sweep stopped replaying
-// it and the canary was repinned to pinnedLoneWipe under seed 11; the old
-// trajectory still reproduces under the old scheme (Fable's review of the DST
-// fuzz follow-ups), and the owner kept it as a second canary (2026-11-28):
-// pinnedLoneWipe is one hand-shaped 2-op path (a cut region, a manifest
-// write to m001), this is the fuzzer's original 15-op path through the same
-// case.
+// Provenance: an E7 sweep uncovered seed 166963932986536 (testdata/seeds.txt)
+// on the old run-stream scheme — with the lone-holder wipe guard off, a node
+// wipe destroyed the sole copy of an acknowledged tag write (w/k06 via n000).
+// Commit f3b6c06 moved plan generation onto its own stream, stopping the sweep
+// from replaying that trajectory and prompting the repin to pinnedLoneWipe on
+// seed 11. Fable's review of the DST fuzz follow-ups showed the original
+// trajectory still reproduces when the plan is drawn from n.r, and Nick ruled
+// on 2026-11-28 to retain it as a second canary. Both canaries guard the same
+// invariant along differently shaped paths: pinnedLoneWipe is a hand-shaped
+// 2-op cut-and-wipe hitting a manifest write on m001, whereas this keeps the
+// fuzzer's original 15-op path through a tag write on w/k06.
 func organicLoneWipePlan() nemesisPlan {
 	return nemesisPlan{cycles: []cycle{
 		{chaos: 4000 * time.Millisecond, ops: []chaosOp{{kind: opCutOneWay, a: 51686, b: 2990, at: 2527044612}, {kind: opLossyLink, a: 11582, b: 13364, at: 2012078982}, {kind: opRestartNode, a: 41598, b: 51717, at: 917923303}}},
@@ -226,9 +227,9 @@ func organicLoneWipePlan() nemesisPlan {
 	}}
 }
 
-// organicLoneWipeRun replays the pre-change organic trajectory: under
-// organicLoneWipeSeed it draws the plan from the run stream n.r, as the
-// nemesis did before plan generation moved to e2e/nemesis-plan.
+// organicLoneWipeRun executes the original organic lone-wipe trajectory under
+// organicLoneWipeSeed by drawing its plan from n.r, matching how the nemesis
+// ran before f3b6c06 split plan generation onto e2e/nemesis-plan.
 func organicLoneWipeRun(loneWipe bool, st *nemesisStats) func(int64) *sim.Sim {
 	return runNemesis(organicLoneWipeSeed, e7Options(), func(n *nemesis) nemesisPlan {
 		n.loneWipe = loneWipe
@@ -236,9 +237,9 @@ func organicLoneWipeRun(loneWipe bool, st *nemesisStats) func(int64) *sim.Sim {
 	}, st)
 }
 
-// requireOrganicLoneWipePlan fails t if randomPlan no longer draws
-// organicLoneWipePlan from the run stream, so a change to randomPlan shows as
-// drift here instead of as a canary that silently walks another path.
+// requireOrganicLoneWipePlan aborts t if randomPlan no longer yields
+// organicLoneWipePlan from e2e/nemesis, catching plan-generator drift directly
+// instead of letting the canary silently follow a different trajectory.
 func requireOrganicLoneWipePlan(t *testing.T) {
 	t.Helper()
 	got := randomPlan(sim.NewStream(organicLoneWipeSeed, "e2e/nemesis"), e7Cycles, e7Chaos)
@@ -247,10 +248,10 @@ func requireOrganicLoneWipePlan(t *testing.T) {
 	}
 }
 
-// TestOrganicLoneWipeIsSkippedByTheGuard is the control for
-// TestCanaryE7OrganicLoneWipeTrajectoryIsCaught: with the lone-holder wipe
-// guard on, the organic trajectory's wipe is skipped by the budget and the
-// run passes every check.
+// TestOrganicLoneWipeIsSkippedByTheGuard pairs with
+// TestCanaryE7OrganicLoneWipeTrajectoryIsCaught as its guard-on control: with
+// the lone-holder wipe guard enabled, the budget skips the wipe and every
+// check passes deterministically.
 func TestOrganicLoneWipeIsSkippedByTheGuard(t *testing.T) {
 	requireOrganicLoneWipePlan(t)
 	var st nemesisStats
