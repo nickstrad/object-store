@@ -183,7 +183,9 @@ ci.yml; CI on a push to main runs the fast lane (quick tests) and the Pages buil
 more. Prose provenance is a post-landing follow-up instead: after a push lands, run
 `agent_work/gates/ci-prose.sh <before> HEAD` and fix the prose if it flags anything. The red the
 step reported for this reconciliation push (and for Nick's own pushes since 2026-11-25) is closed
-as a CI matter by this ruling.
+as a CI matter by this ruling. The observability pipeline job (real objnode -> Collector -> Prometheus) was likewise
+moved out of ci.yml the same day, into an on-demand workflow (observability.yml); it remains
+available by hand and as `make test-otel` locally.
 
 ## In progress
 

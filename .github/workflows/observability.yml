@@ -1,0 +1,30 @@
+name: Observability pipeline
+
+# End-to-end proof that a real objnode's metrics travel OTLP -> Collector -> Prometheus.
+# Owner ruling 2026-11-28: this is not part of CI (CI on a push is the fast lane plus the
+# Pages build/deploy). Run it on demand from the Actions tab, or run `make test-otel`
+# locally.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  observability:
+    name: Objnode through Collector to Prometheus
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify real objnode metrics through the Docker pipeline
+        env:
+          COMPOSE_PROJECT_NAME: objstore-obs-ci
+        run: make test-otel
+      - name: Upload observability proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: observability-proof
+          path: test-artifacts/otel/objstore-obs-ci/node/
+          if-no-files-found: error
