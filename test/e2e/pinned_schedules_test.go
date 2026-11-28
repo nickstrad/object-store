@@ -196,3 +196,66 @@ func TestPinnedLoneWipeIsSkippedByTheGuard(t *testing.T) {
 		t.Fatalf("guard on: applied %d wipes and skipped %d ops, want the wipe skipped", st.appliedKind[opWipeNode], st.skipped)
 	}
 }
+
+// organicLoneWipeSeed is the seed of the pre-change organic lone-holder wipe
+// trajectory.
+const organicLoneWipeSeed = 166963932986536
+
+// organicLoneWipePlan is the plan randomPlan draws from the run stream
+// e2e/nemesis (the pre-change scheme) for organicLoneWipeSeed with e7Cycles
+// cycles of e7Chaos. It is kept as data only to detect drift: the trajectory
+// is replayed by drawing the plan from n.r, because that draw consumes the
+// run stream and so shapes the traffic and entry nodes that follow.
+//
+// Provenance: the E7 sweep found seed 166963932986536 (testdata/seeds.txt),
+// on which, with the lone-holder wipe guard off, a wipe destroys the only
+// copy of an acknowledged tag write on w/k06 entered through n000. When plan
+// generation moved to its own stream (f3b6c06) the sweep stopped replaying
+// it and the canary was repinned to pinnedLoneWipe under seed 11; the old
+// trajectory still reproduces under the old scheme (Fable's review of the DST
+// fuzz follow-ups), and the owner kept it as a second canary (2026-11-28):
+// pinnedLoneWipe is one hand-shaped 2-op path (a cut region, a manifest
+// write to m001), this is the fuzzer's original 15-op path through the same
+// case.
+func organicLoneWipePlan() nemesisPlan {
+	return nemesisPlan{cycles: []cycle{
+		{chaos: 4000 * time.Millisecond, ops: []chaosOp{{kind: opCutOneWay, a: 51686, b: 2990, at: 2527044612}, {kind: opLossyLink, a: 11582, b: 13364, at: 2012078982}, {kind: opRestartNode, a: 41598, b: 51717, at: 917923303}}},
+		{chaos: 4000 * time.Millisecond, ops: []chaosOp{{kind: opPauseNode, a: 60502, b: 45228, at: 1337137041}, {kind: opLossyLink, a: 37495, b: 20561, at: 3649529732}, {kind: opMigrate, a: 58380, b: 7209, at: 1972919365}, {kind: opClogLink, a: 31368, b: 63014, at: 2583393926}, {kind: opMigrate, a: 53872, b: 27831, at: 304211694}}},
+		{chaos: 4000 * time.Millisecond, ops: []chaosOp{{kind: opPauseNode, a: 17128, b: 41346, at: 202514529}, {kind: opCutOneWay, a: 55839, b: 5304, at: 490216293}, {kind: opIsolateNode, a: 21366, b: 56557, at: 2273496889}, {kind: opWipeNode, a: 37086, b: 63030, at: 3647045184}, {kind: opRestartNode, a: 17128, b: 0, at: 1284168629}}},
+		{chaos: 4000 * time.Millisecond, ops: []chaosOp{{kind: opClogLink, a: 36740, b: 23985, at: 1042205968}, {kind: opLossyLink, a: 23958, b: 57838, at: 3273645534}}},
+	}}
+}
+
+// organicLoneWipeRun replays the pre-change organic trajectory: under
+// organicLoneWipeSeed it draws the plan from the run stream n.r, as the
+// nemesis did before plan generation moved to e2e/nemesis-plan.
+func organicLoneWipeRun(loneWipe bool, st *nemesisStats) func(int64) *sim.Sim {
+	return runNemesis(organicLoneWipeSeed, e7Options(), func(n *nemesis) nemesisPlan {
+		n.loneWipe = loneWipe
+		return randomPlan(n.r, e7Cycles, e7Chaos)
+	}, st)
+}
+
+// requireOrganicLoneWipePlan fails t if randomPlan no longer draws
+// organicLoneWipePlan from the run stream, so a change to randomPlan shows as
+// drift here instead of as a canary that silently walks another path.
+func requireOrganicLoneWipePlan(t *testing.T) {
+	t.Helper()
+	got := randomPlan(sim.NewStream(organicLoneWipeSeed, "e2e/nemesis"), e7Cycles, e7Chaos)
+	if want := organicLoneWipePlan(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("randomPlan drifted: the run stream of seed %d now draws\n%s\nwant\n%s", organicLoneWipeSeed, planLiteral(got), planLiteral(want))
+	}
+}
+
+// TestOrganicLoneWipeIsSkippedByTheGuard is the control for
+// TestCanaryE7OrganicLoneWipeTrajectoryIsCaught: with the lone-holder wipe
+// guard on, the organic trajectory's wipe is skipped by the budget and the
+// run passes every check.
+func TestOrganicLoneWipeIsSkippedByTheGuard(t *testing.T) {
+	requireOrganicLoneWipePlan(t)
+	var st nemesisStats
+	simtest.RequireDeterministic(t, organicLoneWipeSeed, organicLoneWipeRun(false, &st))
+	if st.appliedKind[opWipeNode] != 0 || st.skipped == 0 {
+		t.Fatalf("guard on: applied %d wipes and skipped %d ops, want the wipe skipped", st.appliedKind[opWipeNode], st.skipped)
+	}
+}

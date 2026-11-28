@@ -187,12 +187,16 @@ would not guess.
   Moving plan generation to `e2e/nemesis-plan` (2026-11-25) changed every E7 trajectory,
   so in the sweep neither seed replays its original failure any more. (Under the old
   scheme, `randomPlan` on the run stream with the guard off, seed 166963932986536 still
-  reproduces its wipe failure; the canary below pins the same guard with an explicit
-  schedule instead):
+  reproduces its wipe failure, and it is kept as a second canary, below):
   - `166963932986536`: E7; a wipe destroyed the only copy of an acknowledged tag write. The
     budget rule `metadataElsewhere` came from it. Its canary now replays the explicit
     schedule `pinnedLoneWipe` under seed 11 (cut region r0, wipe n006 3.5 s later), shrunk
-    from a 20-op cut-then-wipe plan. Seeds 1..199 with `randomPlan` never reproduced it:
+    from a 20-op cut-then-wipe plan. The original organic trajectory is the second
+    canary (owner ruling 2026-11-28): `TestCanaryE7OrganicLoneWipeTrajectoryIsCaught`
+    replays this seed with the plan drawn from the run stream `n.r`, guard off, and
+    `requireOrganicLoneWipePlan` fails loudly if `randomPlan` drifts from the pinned
+    `organicLoneWipePlan`; its guard-on control is `TestOrganicLoneWipeIsSkippedByTheGuard`.
+    Seeds 1..199 with `randomPlan` never reproduced it:
     the window between a single-fsync metadata ack and anti-entropy is milliseconds unless
     the writer is cut off.
   - `1`: E7; the not-found-for-unavailable defect. With `f70e2c2` undone it fails on

@@ -350,6 +350,22 @@ func TestCanaryE7WipingTheOnlyCopyOfAnAcknowledgedWriteIsCaught(t *testing.T) {
 	expectCanaryFailure(t, s, loneWipeCaught)
 }
 
+// TestCanaryE7OrganicLoneWipeTrajectoryIsCaught is the second canary for the
+// lone-holder wipe: it replays the pre-change organic trajectory (seed
+// 166963932986536 with the plan drawn from the run stream; see
+// organicLoneWipePlan for its provenance) with the guard disabled and proves
+// the lineage oracle flags the unrecorded loss. It complements the pinned
+// schedule above with the fuzzer's original, differently shaped path.
+func TestCanaryE7OrganicLoneWipeTrajectoryIsCaught(t *testing.T) {
+	requireOrganicLoneWipePlan(t)
+	var st nemesisStats
+	s := organicLoneWipeRun(true, &st)(organicLoneWipeSeed)
+	if st.appliedKind[opWipeNode] == 0 {
+		t.Fatalf("guard off: no wipe was applied (applied %d, skipped %d)", st.applied, st.skipped)
+	}
+	expectCanaryFailure(t, s, loneWipeCaught)
+}
+
 type dropBucketOnCopyStep struct {
 	saga.Step
 	cluster func() *simCluster
