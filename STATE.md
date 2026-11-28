@@ -171,8 +171,10 @@ docs/knowledge/chunk-07-e2e.md.
    organic wipe trajectory (seed 166963932986536, plan drawn from the run stream, guard
    off) is the second lone-wipe canary, TestCanaryE7OrganicLoneWipeTrajectoryIsCaught,
    with guard-on control TestOrganicLoneWipeIsSkippedByTheGuard and a drift check
-   against the pinned organicLoneWipePlan. Landed in 8e2fd14. Report:
-   /root/runs/objstore-second-canary-report.md.
+   against the pinned organicLoneWipePlan. Landed in 8e2fd14; Neon prose pass (Clarity
+   rewrite of the new comments and chapter 8 passage, trailer `Prose-By: Gemini 4 Neon`)
+   landed in e108ab6. Reports: /root/runs/objstore-second-canary-report.md and
+   /root/runs/objstore-canary-prose-report.md.
 
 ## Main reconciled and pushed (2026-11-28)
 
@@ -231,14 +233,6 @@ Nothing. No active build, review or prose run.
   `waitany.sh <secs> <run>...`, `mkstage.py` (run inside the worktree), `soften.sh`.
 
 ## Open items
-
-- Prose follow-up for the second lone-wipe canary (8e2fd14): `agent_work/gates/ci-prose.sh
-  6341276 39e8da9` fails rule (a) because the new test comments in
-  test/e2e/pinned_schedules_test.go and canary_test.go were written by Opus (the brief asked
-  for a provenance comment) and there is no Neon prose commit. Next: a Neon prose pass over
-  those comments (commit with trailer "Prose-By: Gemini 4 Neon"), then rerun ci-prose.sh.
-  Owner: Fable to dispatch.
-
 
 - From the cleanup phase, for Nick to accept or direct otherwise (none blocks anything):
   (1) the plan page was taken off the site (the mission did not name it; it was the one
