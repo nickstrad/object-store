@@ -178,10 +178,12 @@ Clarity skill, reviewed against the code by Opus). Full suite green (`go test -p
 ./...` in the dev container), site lint clean (22 pages), deployed-site link check clean.
 Report: /root/runs/objstore-reconcile-report.md.
 
-Known and left alone: the CI prose-provenance step is red for this push, as it already was for
-Nick's own pushes since 2026-11-25 (direct commits without the `Prose-By` trailer, comment-bearing
-merges that are not chunk landings). The fast lane itself is green. Owner: Nick, to accept or
-direct otherwise.
+Owner ruling (Nick, 2026-11-28): prose provenance is not a CI gate. The step was removed from
+ci.yml; CI on a push to main runs the fast lane (quick tests) and the Pages build/deploy, nothing
+more. Prose provenance is a post-landing follow-up instead: after a push lands, run
+`agent_work/gates/ci-prose.sh <before> HEAD` and fix the prose if it flags anything. The red the
+step reported for this reconciliation push (and for Nick's own pushes since 2026-11-25) is closed
+as a CI matter by this ruling.
 
 ## In progress
 

@@ -1,5 +1,7 @@
 #!/bin/bash
-# Prose provenance for everything a push put on main (CI), or for any first-parent range.
+# Prose provenance for everything a push put on main, or for any first-parent range.
+# Owner ruling 2026-11-28: this is a post-landing follow-up check, NOT a CI gate.
+# Run it after a push lands; fix the prose if it flags anything.
 #
 # Usage: agent_work/gates/ci-prose.sh <before> [<head>]      (default head: HEAD)
 #

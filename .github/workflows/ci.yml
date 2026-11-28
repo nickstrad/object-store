@@ -28,10 +28,6 @@ jobs:
           fetch-depth: 0
       - name: Build, static checks, unit tests and fixed-seed smoke in the dev container
         run: agent_work/gates/ci-fast.sh
-      - name: Prose provenance of everything this push landed
-        env:
-          BEFORE: ${{ github.event.before || github.event.pull_request.base.sha }}
-        run: agent_work/gates/ci-prose.sh "$BEFORE" HEAD
       - name: Upload fast-lane result
         if: always()
         uses: actions/upload-artifact@v4
