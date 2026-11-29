@@ -317,6 +317,17 @@ Nothing. No active build, review or prose run.
   that path. Run
   opencode and codex headless with stdin closed (`</dev/null`).
 
+## Formal-methods split doc (2026-11-29)
+
+`docs/formal-methods-split.md` landed: Part 1 is a general, template-ready
+decision framework for TLA+ vs Lean vs executable tests (DST/property/fuzz),
+grounded in Redpanda's R2 post; Part 2 categorizes 21 object-store aspects
+with the specific claim, the first spec/theorem artifact, and a priority.
+Top three first artifacts: `MigrationCutover.tla` (bucket migration),
+`HLC.successor_strict_or_exhausted` (Lean, hybrid logical clock), and
+`Erasure.reconstruct_encode` (Lean, Reed-Solomon reconstruction). No proofs
+or specs have been written yet — this is the categorization only.
+
 ## Resume
 
 Every phase is landed on main and pushed (2026-11-28). No background run needs resuming.
