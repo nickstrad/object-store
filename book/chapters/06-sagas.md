@@ -281,3 +281,8 @@ docker compose run --rm dev go test ./internal/saga -run '^TestMigrationUnderNem
 - **Pat Helland, "Life Beyond Distributed Transactions: an Apostate's Opinion" (CIDR, 2007).** Idempotent messages and tentative state replacing two-phase commit.
 - **Brandur Leach, "Implementing Stripe-like Idempotency Keys in Postgres" (2017).** Durable intent before side effects and safe retries on lost replies.
 - **Temporal Architecture Documentation (Durable Execution and Event History).** Append-only event history rebuilt by deterministic replay.
+
+## The C4 diagrams this chapter adds
+
+- **[Diagram 8 — Component: saga (`internal/saga`)](../../docs/c4/08-component-saga.md):** adds the Level 3 view of `internal/saga` and its six components — `Orchestrator`, `Saga log`, `Recovery`, `Bucket-migration workflow`, `Step interfaces` (`MigrationOps`), and `Model cluster (internal/saga/sagasim)` — showing how `Orchestrator` runs the workflow over `Step interfaces` (2, 6), shares the `Resume` state machine with `Recovery` (5, 12), encodes and decodes per-saga logs (3–4), and calls `Disk`, `Clock`, and `Rand` on `internal/env` (7–8), how `Model cluster` runs `MigrationOps` against the `DST harness` (13–17), and where `Node core` registers the workflow and binds `MigrationOps` (1, 9–11).
+- **[Diagram 2 — Container, domain view](../../docs/c4/02-container.md)** and **[Diagram 3 — Container, runtime and environment view](../../docs/c4/03-container-runtime.md):** add the `Saga engine (internal/saga)` container, its `internal/env` dependency (Diagram 3, relationship 19), per-saga logs on `Node disk`, and its edges with `Node core` (Diagram 2, relationships 7 and 14; Diagram 3, relationship 14).

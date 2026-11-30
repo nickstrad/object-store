@@ -254,3 +254,9 @@ docker compose run --rm dev go test ./internal/occ -run '^$' -bench BenchmarkMer
 - **Giuseppe DeCandia et al., "Dynamo" (ACM SOSP, 2007).** The sibling-versioning road not taken.
 - **Marc Shapiro et al., "Conflict-Free Replicated Data Types" (SSS, 2011).** The CRDT road not taken.
 - **Martin Kleppmann, *Designing Data-Intensive Applications* (O'Reilly, 2017).** Chapter 5's critique of last-writer-wins.
+
+## The C4 diagrams this chapter adds
+
+- **[Diagram 7 — Component: occ (`internal/occ`)](../../docs/c4/07-component-occ.md):** adds the Level 3 view of `internal/occ` and its eleven components — `Hybrid logical clock`, `Version vectors and dots`, `Version and record`, `Document, last-writer-wins merge`, `Canonical encoding`, `Store`, `Discard record`, `Quota check-and-set and recount`, `Typed metadata document`, `Replicating node`, and `Membership interface` — along with their internal relationships (1, 3–4, 6–14, 17–19), their `internal/env` dependencies (`Replicating node` on `Clock`, `Rand`, `Transport`, and `Disk` for `occ/state` in 2; `Hybrid logical clock` on `Clock` in 15; `Store` on `Rand` in 16), and the `Node core` entry points and `Membership` implementation (5, 20–22).
+- **[Diagram 2 — Container, domain view](../../docs/c4/02-container.md)** and **[Diagram 3 — Container, runtime and environment view](../../docs/c4/03-container-runtime.md):** add the `OCC metadata (internal/occ)` container, its `internal/env` dependency (Diagram 3, relationship 18), the `occ/state` blob on `Node disk`, and its edges with `Node core` (Diagram 2, relationships 6 and 12; Diagram 3, relationship 13).
+- **[Diagram 1 — System Context](../../docs/c4/01-system-context.md):** adds peer metadata replication (digest checks, full-document sync, and per-write deltas) to relationship 3 between `Object Store` and `Peer objnode nodes`.

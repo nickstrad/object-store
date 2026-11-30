@@ -267,3 +267,10 @@ docker compose run --rm dev go test ./test/e2e -run '^$' -fuzz '^FuzzClusterNeme
 - **TigerBeetle VOPR write-ups.** Fault-budgeted simulation with continuous oracles.
 - **Ding Yuan et al., "Simple Testing Can Prevent Most Critical Failures" (OSDI, 2014).** Error-handling outages and untested fault combinations.
 - **Go documentation, "Go Fuzzing" (`testing.F`).** Coverage-guided mutation, minimization, structured plans from bytes.
+
+## The C4 diagrams this chapter adds
+
+This chapter adds no new containers or component diagrams; it extends existing relationships in six diagrams:
+
+- **[Diagram 3 — Container, runtime and environment view](../../docs/c4/03-container-runtime.md)** and **[Diagram 1 — System Context](../../docs/c4/01-system-context.md):** add the end-to-end suite (`test/e2e`, running the same scenarios on the simulator and on real `objnode` processes over HTTP) as part of `DST harness -> Node core` in Diagram 3 (relationship 21) and the 21-node, three-region simulated cluster scenarios in Diagram 1 (relationship 5).
+- **Migration shard verification (`opVerifyShards`):** adds peer shard verification during migration to relationship 3 of [Diagram 1 — System Context](../../docs/c4/01-system-context.md), relationship 14 of [Diagram 2 — Container, domain view](../../docs/c4/02-container.md), relationship 20 of [Diagram 7 — Component: occ](../../docs/c4/07-component-occ.md) (merging the record carried by a shard check), relationship 9 of [Diagram 8 — Component: saga](../../docs/c4/08-component-saga.md) (write-quorum holder checks before staging a copy, before building the target root, and inside `Retire`), and relationship 12 of [Diagram 9 — Component: storage](../../docs/c4/09-component-storage.md) (reading blobs from `ChunkStore` to verify copied shard checksums).

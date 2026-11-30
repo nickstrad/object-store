@@ -278,3 +278,9 @@ docker compose run --rm dev go test ./internal/gossip -run '^TestSWIMAsymmetricL
 - **Armon Dadgar, James Phillips, and Jon Currey, "Lifeguard: Local Health Awareness for More Accurate Failure Detection" (DSN, 2018).** Local health multiplier, buddy refutation, and confirmation-shortened suspicion (not built here).
 - **Robbert van Renesse, Yaron Minsky, and Mark Hayden, "A Gossip-Style Failure Detection Service" (Middleware, 1998).** Earlier heartbeat gossip whose per-node load scales with group size.
 - **Alan Demers et al., "Epidemic Algorithms for Replicated Database Maintenance" (PODC, 1987).** Rumor-mongering and anti-entropy push-pull primitives combined by SWIM.
+
+## The C4 diagrams this chapter adds
+
+- **[Diagram 4 — Component: gossip (`internal/gossip`)](../../docs/c4/04-component-gossip.md):** adds the Level 3 view of `internal/gossip` and its eight components — `Join and leave`, `Probe`, `Indirect probe`, `Suspicion state machine`, `Piggybacked dissemination`, `Full-state sync`, `Membership view and change events`, and `Wire codec` — along with their internal relationships (1–8, 12–20, 26), their `Clock`, `Rand`, and `Transport` calls on `internal/env` with no `Disk` (9, 21–25), and the view/event and join/leave entry points used by `Node core` (10–11).
+- **[Diagram 2 — Container, domain view](../../docs/c4/02-container.md)** and **[Diagram 3 — Container, runtime and environment view](../../docs/c4/03-container-runtime.md):** add the `Gossip membership (internal/gossip)` container, its `internal/env` dependency (Diagram 3, relationship 15), and the `Node core` call into it (Diagram 2, relationship 8; Diagram 3, relationship 10).
+- **[Diagram 1 — System Context](../../docs/c4/01-system-context.md):** adds membership gossiping (UDP datagrams and TCP push-pull sync) to relationship 3 between `Object Store` and `Peer objnode nodes`.

@@ -247,3 +247,10 @@ docker compose run --rm dev go run ./cmd/objsim -scenario toy-chaos-100 -seed 3
 - **Kyle Kingsbury, Jepsen analyses.** The vocabulary of nemeses, asymmetric partitions, and clock skew, and checking observed histories against explicit consistency guarantees.
 - **Will Wilson and the Antithesis team, writings on deterministic hypervisors.** Pushing determinism down to the hypervisor so unmodified multi-threaded binaries replay deterministically — the main alternative to library-level `internal/env`.
 - **Go standard library, `testing/synctest`.** Virtualized time for real goroutines inside an isolated test bubble; useful for testing real-runtime adapters alongside a fault-injecting simulator like `internal/sim`.
+
+## The C4 diagrams this chapter adds
+
+This chapter introduces the simulation boundary and test system across two architecture views:
+
+- **[Diagram 1 — System Context](../../docs/c4/01-system-context.md):** adds the `Developer or reader` person and the `DST harness` external test system (`internal/sim`, `internal/sim/simtest`, `cmd/objsim`), along with relationships 4 (replaying scenarios from one `int64` seed) and 5 (driving Object Store protocol code as simulated nodes under injected faults over `internal/env`).
+- **[Diagram 3 — Container, runtime and environment view](../../docs/c4/03-container-runtime.md):** adds the `Environment interfaces (internal/env)` container (`Clock`, `Rand`, `Transport`, `Disk`), the `DST harness`, and relationship 20, where the harness implements those four interfaces for every simulated node. That boundary is what the node core and all five protocol packages depend on (relationships 9 and 15–19) and what `internal/noderuntime` implements for real sockets, files, and wall time (relationship 6).

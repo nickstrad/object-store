@@ -279,3 +279,9 @@ docker compose run --rm -e MERKLE_MEASURE=1 dev go test ./internal/merkle -run '
 - **Apache Cassandra Anti-Entropy Repair documentation.** Per-token-range trees, depth vs granularity, and rebuild cost.
 - **Riak Active Anti-Entropy (AAE) write-ups.** Continuous hash-tree exchange and periodic rebuilds against silent loss.
 - **Ben Laurie, Adam Langley, and Emilia Käsper, RFC 6962: Certificate Transparency (2013).** One-byte domain separation (`0x00` leaves, `0x01` inner nodes) against second-preimage tree attacks.
+
+## The C4 diagrams this chapter adds
+
+- **[Diagram 6 — Component: merkle (`internal/merkle`)](../../docs/c4/06-component-merkle.md):** adds the Level 3 view of `internal/merkle` and its six components — `Tree builder`, `Diff protocol`, `Wire codec`, `Anti-entropy worker`, `Repairer interface`, and `Membership interface` — along with their internal relationships (1–3, 6, 9–10), the worker's `Clock`, `Rand`, and `Transport` calls on `internal/env` with no `Disk` (7; stored bytes are reached only through `Repairer`), and the tree, diff, worker, `Repairer`, and `Membership` points that `Node core` binds (4–5, 8, 11–12).
+- **[Diagram 2 — Container, domain view](../../docs/c4/02-container.md)** and **[Diagram 3 — Container, runtime and environment view](../../docs/c4/03-container-runtime.md):** add the `Merkle anti-entropy (internal/merkle)` container, its `internal/env` dependency (Diagram 3, relationship 17), and its call and interface edges with `Node core` (Diagram 2, relationships 9 and 13; Diagram 3, relationship 12).
+- **[Diagram 1 — System Context](../../docs/c4/01-system-context.md):** adds peer Merkle-tree diffing and differing-key fetches to relationship 3 between `Object Store` and `Peer objnode nodes`.
